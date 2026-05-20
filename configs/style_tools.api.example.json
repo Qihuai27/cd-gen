@@ -1,0 +1,25 @@
+{
+  "backend": "api_fitted",
+  "model_config": "configs/model.tool_fitting.openai_compatible.local.json",
+  "style_db_path": "data/style_db",
+  "cache_path": ".longci_cache/style_tools.json",
+  "strict_json": true,
+  "fallback_on_error": false,
+  "tools": {
+    "style_vectorize": {
+      "schema_version": "style_vectorize.v1"
+    },
+    "style_rewrite": {
+      "schema_version": "style_rewrite.v1"
+    },
+    "imagery_map": {
+      "schema_version": "imagery_map.v1"
+    },
+    "syntax_map": {
+      "schema_version": "syntax_map.v1"
+    },
+    "style_contradiction_scan": {
+      "schema_version": "style_contradiction_scan.v1"
+    }
+  }
+}

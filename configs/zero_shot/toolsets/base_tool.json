@@ -1,0 +1,42 @@
+{
+  "include": [
+    "get_rule",
+    "check_judou",
+    "check_prosody"
+  ],
+  "limits": {
+    "max_tool_rounds": 24,
+    "max_tool_calls_per_tool": 20
+  },
+  "final_validation": {
+    "tool_names": [
+      "check_judou",
+      "check_prosody"
+    ]
+  },
+  "tools": {
+    "get_rule": {
+      "description": "Get the cipai structure before drafting. text must be only the cipai/rule name; do not include title, theme, prompt, draft body, or explanation.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_judou": {
+      "description": "Check the exact ci body for character count and judou break positions. text must be only the ci body with punctuation/newlines.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_prosody": {
+      "description": "Check tones and rhymes for the exact ci body after check_judou passes. Use compact repair-oriented output.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "rhyme_book_name": "Cilinzhengyun",
+        "ensure_longpu": true,
+        "compact": true
+      }
+    }
+  }
+}

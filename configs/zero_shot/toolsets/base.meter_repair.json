@@ -1,0 +1,53 @@
+{
+  "include": [
+    "get_rule",
+    "check_judou",
+    "check_prosody"
+  ],
+  "exclude": [
+    "prosody",
+    "rule_lookup",
+    "phrase_suggest",
+    "repetition",
+    "imagery",
+    "char_lookup",
+    "rhyme_lookup",
+    "rhyme_list",
+    "allusion_search"
+  ],
+  "limits": {
+    "max_tool_rounds": 30,
+    "max_tool_calls_per_tool": 24
+  },
+  "final_validation": {
+    "tool_names": [
+      "check_judou",
+      "check_prosody"
+    ]
+  },
+  "tools": {
+    "get_rule": {
+      "description": "Get a concise cipai structure summary. text must be only the cipai/rule name, e.g. \"疏影\"; do not include the title, prompt, theme, draft body, or explanation.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_judou": {
+      "description": "Check the exact poem body's judou. text must be only the ci body with punctuation/newlines, never a title, cipai label, prompt, notes, or explanation. Repair judou errors before calling check_prosody.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_prosody": {
+      "description": "Check tones and rhymes for the exact poem body after check_judou passes. text must be only the ci body and must not contain the title, cipai name, prompt, notes, or explanation.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "rhyme_book_name": "Cilinzhengyun",
+        "ensure_longpu": true,
+        "compact": true
+      }
+    }
+  }
+}

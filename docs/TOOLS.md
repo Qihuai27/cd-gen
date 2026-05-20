@@ -1,0 +1,144 @@
+# Tool Organization
+
+The public tool layer is decoupled from upstream application code. It uses local
+poetics rule and lexicon JSON data plus in-repo checking logic. The runtime
+surface is always the same JSON-compatible call:
+
+```json
+{
+  "tool_name": "check_judou",
+  "text": "词正文或查询文本",
+  "cipai": "疏影",
+  "metadata": {}
+}
+```
+
+Every response keeps the canonical shape:
+
+```json
+{
+  "tool_name": "check_judou",
+  "passed": true,
+  "issues": [],
+  "metrics": {},
+  "metadata": {}
+}
+```
+
+`tool-contract` exports each tool with `tool_group`, `usage_stage`,
+`model_exposure`, input schema, output schema, and model-facing schema:
+
+```bash
+PYTHONPATH=src python3 -m longci_bench.cli tool-contract \
+  --poetics-data-dir data/fangcun/config
+```
+
+## Groups
+
+Ready-to-use toolset config files:
+
+```text
+configs/zero_shot/toolsets/base.strict_judou_then_meter.json
+configs/zero_shot/toolsets/base_tool.json
+configs/zero_shot/toolsets/base_style.json
+configs/zero_shot/toolsets/base_repair.json
+configs/zero_shot/toolsets/extra.validation.json
+configs/zero_shot/toolsets/lexical.reference.json
+configs/zero_shot/toolsets/post_check.json
+configs/zero_shot/toolsets/style.operations.json
+configs/zero_shot/toolsets/repair.strict_repetition.json
+configs/style_tools.api.example.json
+```
+
+### Base Tools
+
+These are the minimal tools intended for default model exposure.
+
+| Tool | Stage | Input rule | Main output |
+|------|-------|------------|-------------|
+| `get_rule` | pre-draft | `text` is only the cipai/rule name | `metadata.rule` with character count, sentence lengths, caesura, and rhyme positions |
+| `check_judou` | draft validation | `text` is only the ci body with punctuation/newlines | judou and character-count issues plus `metadata.issue_summary` |
+| `check_prosody` | draft validation | `text` is only the exact ci body after judou is correct | tone/rhyme/character-count issues plus compact repair positions |
+
+### Extra Tools
+
+These overlap with or broaden base-tool behavior. Keep them out of default
+model exposure unless an experiment explicitly needs them.
+
+| Tool | Why extra |
+|------|-----------|
+| `prosody` | Full validation surface overlaps `check_prosody`; exposing both can make model tool choice noisier |
+| `rule_lookup` | Broad rule search overlaps `get_rule`; useful for exploration, not default drafting |
+
+### Lexical Tools
+
+These are character, rhyme, phrase, and allusion reference tools. They all use
+`text` as the query, optional constraints in `metadata`, `metrics.result_count`,
+and a normalized `metadata.results` list while preserving older specific keys.
+
+| Tool | Query | Common metadata | Specific compatibility key |
+|------|-------|-----------------|----------------------------|
+| `char_lookup` | one or more characters | `book`, `include_definitions` | `metadata.characters` |
+| `rhyme_lookup` | rhyme category name | `book`, `include`, `limit` | `metadata.result` |
+| `rhyme_list` | optional `P`/`Z` tone filter | `book`, `tone`, `limit` | `metadata.result` |
+| `phrase_suggest` | anchor character or phrase | `mode`, `length`, `tone`, `limit` | `metadata.suggestions` |
+| `allusion_search` | allusion keyword | `limit` | `metadata.entries` |
+
+### Post-Check Tools
+
+These are after-generation diagnostics, not normal drafting tools.
+
+| Tool | Checks |
+|------|--------|
+| `repetition` | repeated CJK substrings and exact spans |
+| `imagery` | repeated imagery terms/categories and occurrences |
+
+### Repair Tools
+
+Repair tools are revision operators: they locate a concrete defect, attach
+machine-readable context, and return candidate edits. They are not part of the
+base toolset by default.
+
+| Tool | Operation | Main output |
+|------|-----------|-------------|
+| `repeat_repair` | locate repeated substrings, bind each repair target to sentence and rule windows, and propose replacements | `metadata.repetitions`, `metadata.repair_targets`, `metadata.candidates`, `metadata.best_candidate` |
+
+`repeat_repair` accepts the ci body in `text`, optional `cipai`, and
+`metadata.ngram_size` for exact repeated-substring length. The default search is
+2 characters and above; strict short-ci use cases can pass
+`metadata.ngram_size: 1` or `metadata.forbid_single_char_repetition: true` to
+locate repeated single characters and validate candidates with
+`final_check_min_ngram_size: 1`. When local poetics data is configured, it
+internally uses `get_rule`, `check_judou`, and `check_prosody` to attach
+sentence ranges, tone slots, rhyme requirements, and candidate validation. Its
+first backend is deterministic, but the output shape is designed for later
+API-fitted semantic interpretation and rewrite services.
+
+### Style Tools
+
+Style tools are language tools for style vectorization, style-aware rewrite,
+imagery mapping, syntax mapping, and contradiction scanning. The current backend
+is a dependency-free local heuristic implementation shaped like the future
+API-fitted backend. They keep the same `ToolRequest -> ToolResponse` surface,
+but their main results are structured language-operation objects instead of
+prompt guidance.
+
+These tools are grouped as `style_tool` and are not part of the default base
+toolset. See `docs/STYLE_TOOLS.md` for the protocol details and
+`configs/style_tools.api.example.json` for the backend/style database config
+shape. Its `model_config` should point to
+`configs/model.tool_fitting.openai_compatible.local.json`, separate from the
+writing model used by `generate`. Registry-building commands accept
+`--style-tool-config`.
+
+## Compatibility
+
+New CLI and environment names use `poetics`:
+
+```bash
+--poetics-data-dir data/fangcun/config
+LONGCI_POETICS_DATA_DIR=data/fangcun/config
+```
+
+Legacy `--fangcun-*` and `LONGCI_FANGCUN_*` names remain accepted for existing
+scripts, but new docs and configs should use the neutral poetics names.

@@ -1,0 +1,20 @@
+{
+  "api": {
+    "model_config": "configs/model.tool_fitting.openai_compatible.local.json",
+    "temperature": 0,
+    "max_tokens": 1200,
+    "timeout": 120
+  },
+  "cache_path": ".longci_cache/eval_metrics.json",
+  "entity": {
+    "backend": "hybrid_api",
+    "metric_version": "entity.api_poetic.v1",
+    "fallback_on_error": false
+  },
+  "fluency": {
+    "backend": "api_judge",
+    "metric_version": "fluency.api_judge.v1",
+    "threshold": 0.6,
+    "fallback_on_error": false
+  }
+}

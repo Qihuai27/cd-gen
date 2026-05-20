@@ -1,0 +1,48 @@
+{
+  "include": [
+    "rule_lookup",
+    "prosody",
+    "phrase_suggest"
+  ],
+  "exclude": [
+    "repetition",
+    "imagery",
+    "char_lookup",
+    "rhyme_lookup",
+    "rhyme_list",
+    "allusion_search"
+  ],
+  "limits": {
+    "max_tool_rounds": 20,
+    "max_tool_calls_per_tool": 20
+  },
+  "final_validation": {
+    "require_prosody_pass": true
+  },
+  "tools": {
+    "rule_lookup": {
+      "description": "Use before drafting or when you need to re-check the requested cipai constraints: total CJK character count, rhyme positions, rhyme count, and segment character counts. Do not set include_pattern=true during normal writing.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "limit": 1,
+        "compact": true,
+        "include_pattern": false
+      }
+    },
+    "prosody": {
+      "description": "Use after every complete draft or revision until the response passes. Checks cipai meter, character count, rhyme positions, and tone/rhyme issues. The response issues and metadata.issue_summary identify each mismatch by 1-based character position, source line/column, offending character, and expected/actual message. You must not output final text until prosody has passed for that exact final text.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "rhyme_book_name": "Cilinzhengyun",
+        "ensure_longpu": true,
+        "compact": true
+      }
+    },
+    "phrase_suggest": {
+      "description": "Use for replacing or polishing one short word/phrase while repairing meter or diction. Query 1-2 Chinese characters or a short phrase; choose mode=head, tail, pair, or tongwei. Do not use for broad topic research.",
+      "metadata_defaults": {
+        "limit": 8
+      }
+    }
+  }
+}

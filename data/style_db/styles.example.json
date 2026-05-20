@@ -1,0 +1,73 @@
+{
+  "styles": [
+    {
+      "style_id": "jiang_kui_qingkong",
+      "label": "姜夔-清空",
+      "vector": {
+        "imagery_cold_light": 0.9,
+        "imagery_water_travel": 0.55,
+        "sound_distance": 0.7,
+        "diction_grand": 0.1,
+        "domestic_detail": 0.25,
+        "emotional_directness": 0.15,
+        "modern_register": 0,
+        "syntax_compression": 0.75
+      },
+      "imagery": ["淡月", "冷云", "疏星", "暗香", "疏影", "清砧", "短笛", "孤舟", "归舟"],
+      "syntax_patterns": ["image-first compressed clause", "nominal imagery pairing", "turn by absence"],
+      "avoid_units": ["开心", "漂亮", "故事", "城市", "照着", "非常", "特别", "想念"],
+      "replacements": {
+        "月光": ["淡月", "冷月", "疏星"],
+        "月": ["淡月", "冷月"],
+        "船": ["孤舟", "归舟"],
+        "花": ["暗香", "疏梅"],
+        "风": ["疏风", "冷风"],
+        "声音": ["短笛", "清砧"]
+      }
+    },
+    {
+      "style_id": "su_shi_haofang",
+      "label": "苏轼-豪放",
+      "vector": {
+        "imagery_cold_light": 0.25,
+        "imagery_water_travel": 0.55,
+        "sound_distance": 0.2,
+        "diction_grand": 0.9,
+        "domestic_detail": 0.05,
+        "emotional_directness": 0.35,
+        "modern_register": 0,
+        "syntax_compression": 0.55
+      },
+      "imagery": ["大江", "长风", "明月", "千古", "归去", "沧海"],
+      "syntax_patterns": ["expansive clause", "historical turn", "direct assertion"],
+      "avoid_units": ["漂亮", "开心", "故事"],
+      "replacements": {
+        "江": ["大江", "长江"],
+        "风": ["长风", "东风"],
+        "月": ["明月", "素月"]
+      }
+    },
+    {
+      "style_id": "li_qingzhao_wanyue",
+      "label": "李清照-婉约",
+      "vector": {
+        "imagery_cold_light": 0.35,
+        "imagery_water_travel": 0.2,
+        "sound_distance": 0.25,
+        "diction_grand": 0.05,
+        "domestic_detail": 0.85,
+        "emotional_directness": 0.65,
+        "modern_register": 0,
+        "syntax_compression": 0.65
+      },
+      "imagery": ["帘", "黄花", "梧桐", "细雨", "雁", "残酒"],
+      "syntax_patterns": ["domestic image turn", "soft emotional close"],
+      "avoid_units": ["开心", "漂亮", "城市"],
+      "replacements": {
+        "花": ["黄花", "残红"],
+        "雨": ["细雨", "晚雨"],
+        "风": ["帘风", "晚风"]
+      }
+    }
+  ]
+}

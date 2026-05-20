@@ -1,0 +1,23 @@
+{
+  "description": "Example config for replacing local placeholder tools with real tool services.",
+  "tools": [
+    {
+      "name": "prosody",
+      "description": "Authoritative prosody checker service.",
+      "endpoint": "http://127.0.0.1:8001/tools/prosody",
+      "timeout": 30
+    },
+    {
+      "name": "repetition",
+      "description": "Repeated word/string recall service.",
+      "endpoint": "http://127.0.0.1:8001/tools/repetition",
+      "timeout": 30
+    },
+    {
+      "name": "imagery",
+      "description": "Repeated imagery recall service.",
+      "endpoint": "http://127.0.0.1:8001/tools/imagery",
+      "timeout": 30
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "provider": "openai-compatible",
+  "endpoint": "https://api.example.com/v1/chat/completions",
+  "base_url": "",
+  "chat_path": "/v1/chat/completions",
+  "api_key": "YOUR_TOOL_FITTING_API_KEY_HERE",
+  "api_key_env": "LONGCI_TOOL_FITTING_API_KEY",
+  "model": "tool-fitting-model-name",
+  "temperature": 0,
+  "max_tokens": 1200,
+  "timeout": 120,
+  "stream": false,
+  "stream_reasoning": false,
+  "system_prompt": "你是诗词工具的结构化拟合后端。必须只返回调用方要求的 JSON，不写解释、题外话、Markdown 或代码块。"
+}

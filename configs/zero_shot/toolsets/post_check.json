@@ -1,0 +1,18 @@
+{
+  "include": [
+    "repetition",
+    "imagery"
+  ],
+  "limits": {
+    "max_tool_rounds": 4,
+    "max_tool_calls_per_tool": 2
+  },
+  "tools": {
+    "repetition": {
+      "description": "Post-generation diagnostic only. Check repeated CJK substrings after a complete candidate has been written; do not use as a drafting or rule-search tool."
+    },
+    "imagery": {
+      "description": "Post-generation diagnostic only. Check repeated imagery categories after a complete candidate has been written; do not use as a drafting or rule-search tool."
+    }
+  }
+}

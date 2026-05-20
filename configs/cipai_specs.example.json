@@ -1,0 +1,14 @@
+{
+  "version": "example",
+  "description": "Minimal specs for smoke tests. Replace with the authoritative prosody table.",
+  "specs": {
+    "sample_long_ci": {
+      "line_lengths": [4, 4],
+      "notes": "Example only: two four-character lines."
+    },
+    "sample_cold_ci": {
+      "line_lengths": [5, 5],
+      "notes": "Example only: two five-character lines."
+    }
+  }
+}

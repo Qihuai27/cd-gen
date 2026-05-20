@@ -1,0 +1,63 @@
+{
+  "include": [
+    "get_rule",
+    "check_judou",
+    "check_prosody",
+    "repeat_repair",
+    "form_repeat_check"
+  ],
+  "limits": {
+    "max_tool_rounds": 28,
+    "max_tool_calls_per_tool": 12
+  },
+  "final_validation": {
+    "tool_names": [
+      "check_judou",
+      "check_prosody",
+      "form_repeat_check"
+    ]
+  },
+  "tools": {
+    "get_rule": {
+      "description": "Get the cipai structure before drafting or repair. text must be only the cipai/rule name.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_judou": {
+      "description": "Check the exact ci body for character count and judou break positions.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_prosody": {
+      "description": "Check tones and rhymes for the exact ci body after check_judou passes.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "rhyme_book_name": "Cilinzhengyun",
+        "ensure_longpu": true,
+        "compact": true
+      }
+    },
+    "repeat_repair": {
+      "description": "Repair repeated text units. The tool automatically uses single-character repair for forms of 60 CJK characters or fewer, and 2+ character repair for longer forms.",
+      "metadata_defaults": {
+        "auto_repetition_by_form_length": true,
+        "single_char_repetition_max_chars": 60,
+        "final_check_max_ngram_size": 6
+      }
+    },
+    "form_repeat_check": {
+      "source": "repeat_repair",
+      "description": "Final form-aware repetition check. For forms <=60 CJK characters, repeated single characters fail; for forms >60, only repeated 2+ character units fail. Still returns repair targets and candidates.",
+      "metadata_defaults": {
+        "auto_repetition_by_form_length": true,
+        "single_char_repetition_max_chars": 60,
+        "final_check_max_ngram_size": 6,
+        "validation_only": true
+      }
+    }
+  }
+}

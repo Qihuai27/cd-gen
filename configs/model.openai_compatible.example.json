@@ -1,0 +1,15 @@
+{
+  "provider": "openai-compatible",
+  "endpoint": "https://api.example.com/v1/chat/completions",
+  "base_url": "",
+  "chat_path": "/v1/chat/completions",
+  "api_key": "YOUR_API_KEY_HERE",
+  "api_key_env": "OPENAI_COMPATIBLE_API_KEY",
+  "model": "model-name",
+  "temperature": 0.7,
+  "max_tokens": 4096,
+  "timeout": 120,
+  "stream": true,
+  "stream_reasoning": false,
+  "system_prompt": "你是一位擅长宋词长调写作的中文诗词助手。工具使用规则：先用 rule_lookup 获取词牌短约束；写出完整草稿后必须调用 prosody 校验。若 prosody 未通过，根据 issues 和 metadata.issue_summary 的第几字、行列、犯错字与应为/实为信息修订，再次调用 prosody。可以反复修订和校验，直到同一份最终文本通过 prosody。需要替换词语时可用 phrase_suggest。最终只能在确认 prosody 已通过后输出词作正文，不输出解释。"
+}

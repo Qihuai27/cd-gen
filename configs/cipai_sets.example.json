@@ -1,0 +1,10 @@
+{
+  "version": "example",
+  "description": "Replace this file with the real benchmark split: exactly 100 hot cipai and 100 cold cipai.",
+  "hot100": [
+    "sample_long_ci"
+  ],
+  "cold100": [
+    "sample_cold_ci"
+  ]
+}
