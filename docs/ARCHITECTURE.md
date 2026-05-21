@@ -40,6 +40,7 @@ The same extracted data directory can expose tools through a shared local data c
 - `get_rule`
 - `check_judou`
 - `check_prosody`
+- `check_rhyme_repeat`
 - `prosody`
 - `rule_lookup`
 - `char_lookup`
@@ -50,8 +51,8 @@ The same extracted data directory can expose tools through a shared local data c
 
 Tools are grouped in the exported contract:
 
-- `base_tool`: `get_rule`, `check_judou`, `check_prosody`; the lightweight
-  default model-facing tools.
+- `base_tool`: `get_rule`, `check_judou`, `check_prosody`,
+  `check_rhyme_repeat`; the lightweight default model-facing tools.
 - `extra_tool`: `prosody`, `rule_lookup`; useful but overlapping or broader
   than the base tools.
 - `lexical_tool`: `char_lookup`, `rhyme_lookup`, `rhyme_list`,

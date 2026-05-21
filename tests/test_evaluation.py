@@ -71,7 +71,10 @@ class EvaluationTests(unittest.TestCase):
 
         self.assertEqual(report["summary"]["judou_pass_rate"], 1.0)
         self.assertEqual(report["summary"]["prosody_pass_rate"], 0.0)
+        self.assertEqual(report["summary"]["rhyme_repeat_pass_rate"], 0.0)
         self.assertEqual(report["summary"]["final_validation_pass_rate"], 0.0)
+        self.assertFalse(row["rhyme_repeat_passed"])
+        self.assertEqual(row["rhyme_repeat_violation_count"], 1.0)
         self.assertEqual(row["prosody_violation_count"], 2.0)
         self.assertEqual(row["out_of_prosody_ratio"], 0.5)
         self.assertEqual(row["content_repetition_rate"], 0.5)
@@ -151,6 +154,14 @@ def _metric_registry():
             metrics={"violation_count": 2, "checked_chars": 4},
         )
 
+    def check_rhyme_repeat(request):
+        return ToolResponse(
+            "check_rhyme_repeat",
+            passed=False,
+            issues=[{"type": "duplicate_rhyme_foot"}],
+            metrics={"violation_count": 1},
+        )
+
     def repetition(request):
         return ToolResponse(
             "repetition",
@@ -174,6 +185,7 @@ def _metric_registry():
         [
             CallableTool("check_judou", check_judou),
             CallableTool("check_prosody", check_prosody),
+            CallableTool("check_rhyme_repeat", check_rhyme_repeat),
             CallableTool("repetition", repetition),
             CallableTool("imagery", imagery),
         ]

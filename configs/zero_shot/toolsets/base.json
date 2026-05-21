@@ -2,7 +2,8 @@
   "include": [
     "get_rule",
     "check_judou",
-    "check_prosody"
+    "check_prosody",
+    "check_rhyme_repeat"
   ],
   "limits": {
     "max_tool_rounds": 24,
@@ -11,7 +12,8 @@
   "final_validation": {
     "tool_names": [
       "check_judou",
-      "check_prosody"
+      "check_prosody",
+      "check_rhyme_repeat"
     ]
   },
   "tools": {
@@ -36,6 +38,13 @@
         "rhyme_book_name": "Cilinzhengyun",
         "ensure_longpu": true,
         "compact": true
+      }
+    },
+    "check_rhyme_repeat": {
+      "description": "Final rhyme-foot dedupe check. The exact ci body must not repeat the same character at rhyme positions.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
       }
     }
   }

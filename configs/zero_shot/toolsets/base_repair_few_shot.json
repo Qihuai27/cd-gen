@@ -1,6 +1,7 @@
 {
   "include": [
     "get_rule",
+    "example_lookup",
     "check_judou",
     "check_prosody",
     "check_rhyme_repeat",
@@ -8,7 +9,7 @@
     "substring_repeat_repair"
   ],
   "limits": {
-    "max_tool_rounds": 24,
+    "max_tool_rounds": 32,
     "max_tool_calls_per_tool": 12
   },
   "final_validation": {
@@ -25,6 +26,9 @@
         "genre": "Ci",
         "ensure_longpu": true
       }
+    },
+    "example_lookup": {
+      "description": "Few-shot reference tool for remote example ci works. Before drafting, if the exact rule name is unknown, call with metadata.mode='rules' and text as only the cipai/rule search query; then call with metadata.mode='examples' and text or metadata.rule_name as only the exact rule name such as 水调歌头_龙谱_格一. Use examples as structure/style references only; do not copy full lines, titles, or themes."
     },
     "check_judou": {
       "description": "Check the exact ci body for character count and judou break positions.",
@@ -50,10 +54,10 @@
       }
     },
     "single_char_repeat_repair": {
-      "description": "API-fitted repair entry for single-character repetition only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or any prosody constraints; the tool derives and validates them internally."
+      "description": "Clean-input repeat repair for single-character repetition only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or other constraints; the tool derives and validates them internally."
     },
     "substring_repeat_repair": {
-      "description": "API-fitted repair entry for repeated CJK substrings of length 2 or more only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or any prosody constraints; the tool derives and validates them internally."
+      "description": "Clean-input repeat repair for repeated CJK substrings of length 2 or more only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or other constraints; the tool derives and validates them internally."
     }
   }
 }

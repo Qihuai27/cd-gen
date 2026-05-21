@@ -21,9 +21,11 @@ The evaluation report is a JSON object with:
   `out_of_prosody_ratio`.
 - `judou_pass_rate`: fraction of records passing `check_judou`, when that tool
   is available.
-- `final_validation_pass_rate`: fraction passing both `check_judou` and
-  `check_prosody` when both are available; otherwise it follows the available
-  prosody validator.
+- `rhyme_repeat_pass_rate`: fraction of records passing `check_rhyme_repeat`,
+  when that tool is available.
+- `final_validation_pass_rate`: fraction passing `check_judou`,
+  `check_prosody`, and `check_rhyme_repeat` when those tools are available;
+  otherwise it follows the available validators.
 
 ### Repetition
 

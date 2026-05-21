@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from longci_bench.schemas import ToolRequest
-from longci_bench.tools import FangcunDataClient, FangcunProsodyTool, build_default_registry
+from longci_bench.tools import FangcunDataClient, FangcunProsodyTool, RemoteExampleLookupTool, build_default_registry
 
 
 class FangcunProsodyToolTests(unittest.TestCase):
@@ -90,6 +90,65 @@ class FangcunProsodyToolTests(unittest.TestCase):
         self.assertEqual(allusion_response.metadata["results"], allusion_response.metadata["entries"])
         self.assertEqual(allusion_response.metadata["entries"][0]["w"], "月中桂")
 
+    def test_example_lookup_fetches_remote_examples_through_canonical_response(self):
+        calls = []
+
+        def fetch_json(path, params, timeout):
+            calls.append((path, params, timeout))
+            return {
+                "rule": "水调歌头_龙谱_格一",
+                "total": 458,
+                "limit": 2,
+                "offset": 0,
+                "results": [
+                    {
+                        "id": 648,
+                        "title": "水调歌头·戏为人题醉钟馗",
+                        "author": "夏孙桐",
+                        "dynasty": "清末民国初",
+                        "type": "词",
+                        "content": "天醉久难醒，得酒即为仙。",
+                    }
+                ],
+            }
+
+        tool = RemoteExampleLookupTool(fetch_json=fetch_json)
+        response = tool.run(ToolRequest("example_lookup", "水调歌头_龙谱_格一", metadata={"limit": 2}))
+
+        self.assertTrue(response.passed)
+        self.assertEqual(calls[0][0], "examples")
+        self.assertEqual(calls[0][1]["rule_name"], "水调歌头_龙谱_格一")
+        self.assertEqual(calls[0][1]["limit"], 2)
+        self.assertEqual(response.metrics["total"], 458)
+        self.assertEqual(response.metadata["results"], response.metadata["examples"])
+        self.assertEqual(response.metadata["examples"][0]["title"], "水调歌头·戏为人题醉钟馗")
+        self.assertEqual(response.metadata["examples"][0]["content_char_count"], 10)
+
+    def test_example_lookup_can_search_remote_rules_when_rule_name_is_unknown(self):
+        def fetch_json(path, params, timeout):
+            self.assertEqual(path, "rules/list")
+            self.assertEqual(params["genre"], "Ci")
+            self.assertEqual(params["search"], "水调歌头")
+            return [
+                {
+                    "name": "水调歌头_龙谱_格一",
+                    "genre": "Ci",
+                    "cipai": "水调歌头",
+                    "char_count": 95,
+                    "first_line_rhyme": False,
+                    "start_tone": "A",
+                    "tone_pattern": ["A"] * 95,
+                }
+            ]
+
+        tool = RemoteExampleLookupTool(fetch_json=fetch_json)
+        response = tool.run(ToolRequest("example_lookup", "水调歌头", metadata={"mode": "rules", "genre": "词"}))
+
+        self.assertTrue(response.passed)
+        self.assertEqual(response.metadata["rules"], response.metadata["results"])
+        self.assertEqual(response.metadata["rules"][0]["name"], "水调歌头_龙谱_格一")
+        self.assertNotIn("tone_pattern", response.metadata["rules"][0])
+
     def test_base_tools_expose_lightweight_rule_judou_and_prosody(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = _fake_fangcun_source(tmp)
@@ -129,6 +188,7 @@ class FangcunProsodyToolTests(unittest.TestCase):
         self.assertIn("base_tool", contract["tool_groups"])
         self.assertIn("get_rule", contract["tool_groups"]["base_tool"]["tools"])
         self.assertIn("rule_lookup", contract["tool_groups"]["extra_tool"]["tools"])
+        self.assertIn("example_lookup", contract["tool_groups"]["extra_tool"]["tools"])
         self.assertIn("char_lookup", contract["tool_groups"]["lexical_tool"]["tools"])
         self.assertIn("repetition", contract["tool_groups"]["post_check_tool"]["tools"])
         self.assertIn("single_char_repeat_repair", contract["tool_groups"]["repair_tool"]["tools"])

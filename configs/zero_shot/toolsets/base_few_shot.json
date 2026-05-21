@@ -1,0 +1,55 @@
+{
+  "include": [
+    "get_rule",
+    "example_lookup",
+    "check_judou",
+    "check_prosody",
+    "check_rhyme_repeat"
+  ],
+  "limits": {
+    "max_tool_rounds": 28,
+    "max_tool_calls_per_tool": 20
+  },
+  "final_validation": {
+    "tool_names": [
+      "check_judou",
+      "check_prosody",
+      "check_rhyme_repeat"
+    ]
+  },
+  "tools": {
+    "get_rule": {
+      "description": "Get the cipai structure before drafting. text must be only the cipai/rule name; do not include title, theme, prompt, draft body, or explanation.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "example_lookup": {
+      "description": "Few-shot reference tool for remote example ci works. Before drafting, if the exact rule name is unknown, call with metadata.mode='rules' and text as only the cipai/rule search query; then call with metadata.mode='examples' and text or metadata.rule_name as only the exact rule name such as 水调歌头_龙谱_格一. Use examples as structure/style references only; do not copy full lines, titles, or themes."
+    },
+    "check_judou": {
+      "description": "Check the exact ci body for character count and judou break positions. text must be only the ci body with punctuation/newlines.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_prosody": {
+      "description": "Check tones and rhymes for the exact ci body after check_judou passes. Use compact repair-oriented output.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "rhyme_book_name": "Cilinzhengyun",
+        "ensure_longpu": true,
+        "compact": true
+      }
+    },
+    "check_rhyme_repeat": {
+      "description": "Final rhyme-foot dedupe check. The exact ci body must not repeat the same character at rhyme positions.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    }
+  }
+}

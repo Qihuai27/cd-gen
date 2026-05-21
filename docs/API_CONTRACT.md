@@ -86,6 +86,11 @@ sees the exported schema and structured result, not the hidden fitting prompt.
 See `docs/STYLE_TOOLS.md` for the first five style tool protocols and their
 required `metadata`/`metrics` objects. CLI registry commands accept
 `--style-tool-config`; the FastAPI server reads `LONGCI_STYLE_TOOL_CONFIG`.
+The clean style entries are `style_fit` and `style_candidate_rewrite`: callers
+may provide only the full text plus `metadata.target_style`, and for rewrites
+the exact `metadata.target_sentence`. Rule windows, style vectors, contradiction
+spans, prosody constraints, and candidates are derived or validated inside the
+tool rather than accepted from callers.
 
 Repair tools also keep the canonical response. For example, `repeat_repair`
 returns repeated-substring spans in `issues`, rule-aware repair targets in
@@ -257,6 +262,11 @@ Extra tools:
 
 - `prosody`: broad validation surface that overlaps `check_prosody`.
 - `rule_lookup`: broad rule search that overlaps `get_rule`.
+- `example_lookup`: network reference lookup for rule candidates and example
+  ci works. Use `metadata.mode="rules"` with `text` as only the search term
+  when the exact remote rule name is unknown; use `metadata.mode="examples"`
+  with `text` or `metadata.rule_name` as only the exact rule name after a rule
+  is chosen. The response keeps candidates/examples in `metadata.results`.
 
 Lexical tools:
 

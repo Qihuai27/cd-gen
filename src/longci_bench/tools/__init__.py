@@ -15,14 +15,17 @@ from .repeat_repair import (
 from .style import (
     STYLE_TOOL_NAMES,
     ImageryMapTool,
+    StyleCandidateRewriteTool,
     StyleContradictionScanTool,
     StyleDatabase,
+    StyleFitTool,
     StyleRewriteTool,
     StyleVectorizeTool,
     SyntaxMapTool,
     build_style_tools,
 )
 from .external import CallableTool, ExternalHTTPTool
+from .examples import EXAMPLE_LOOKUP_TOOL_NAME, RemoteExampleLookupTool
 from .configured import ConfiguredTool, apply_toolset_config
 from .fangcun import (
     FANGCUN_AUXILIARY_TOOL_NAMES,
@@ -61,6 +64,7 @@ __all__ = [
     "ImageryRecallTool",
     "CallableTool",
     "ConfiguredTool",
+    "EXAMPLE_LOOKUP_TOOL_NAME",
     "ExternalHTTPTool",
     "FANGCUN_AUXILIARY_TOOL_NAMES",
     "FANGCUN_BASE_TOOL_NAMES",
@@ -91,6 +95,7 @@ __all__ = [
     "PoeticsRhymeLookupTool",
     "PoeticsRuleGuideTool",
     "PoeticsRuleLookupTool",
+    "RemoteExampleLookupTool",
     "ProsodyTool",
     "REPEAT_REPAIR_TOOL_NAME",
     "SINGLE_CHAR_REPEAT_REPAIR_TOOL_NAME",
@@ -101,8 +106,10 @@ __all__ = [
     "RepetitionTool",
     "STYLE_TOOL_NAMES",
     "ImageryMapTool",
+    "StyleCandidateRewriteTool",
     "StyleContradictionScanTool",
     "StyleDatabase",
+    "StyleFitTool",
     "StyleRewriteTool",
     "StyleVectorizeTool",
     "SyntaxMapTool",

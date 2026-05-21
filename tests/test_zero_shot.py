@@ -54,48 +54,20 @@ class ZeroShotToolingTests(unittest.TestCase):
     def test_second_layer_toolset_configs_expose_expected_tool_tables(self):
         root = Path(__file__).resolve().parents[1]
         cases = {
-            "configs/zero_shot/toolsets/base.judou_only.json": ["check_judou", "get_rule"],
-            "configs/zero_shot/toolsets/base.strict_judou_then_meter.json": [
+            "configs/zero_shot/toolsets/base.json": [
                 "check_judou",
                 "check_prosody",
                 "check_rhyme_repeat",
                 "get_rule",
             ],
-            "configs/zero_shot/toolsets/base_tool.json": [
+            "configs/zero_shot/toolsets/base_few_shot.json": [
                 "check_judou",
                 "check_prosody",
                 "check_rhyme_repeat",
+                "example_lookup",
                 "get_rule",
-            ],
-            "configs/zero_shot/toolsets/base_style.json": [
-                "check_judou",
-                "check_prosody",
-                "check_rhyme_repeat",
-                "get_rule",
-                "imagery_map",
-                "style_contradiction_scan",
-                "style_rewrite",
-                "style_vectorize",
-                "syntax_map",
             ],
             "configs/zero_shot/toolsets/base_repair.json": [
-                "check_judou",
-                "check_prosody",
-                "check_rhyme_repeat",
-                "form_repeat_check",
-                "get_rule",
-                "repeat_repair",
-            ],
-            "configs/zero_shot/toolsets/extra.validation.json": ["prosody", "rule_lookup"],
-            "configs/zero_shot/toolsets/lexical.reference.json": [
-                "allusion_search",
-                "char_lookup",
-                "phrase_suggest",
-                "rhyme_list",
-                "rhyme_lookup",
-            ],
-            "configs/zero_shot/toolsets/post_check.json": ["imagery", "repetition"],
-            "configs/zero_shot/toolsets/repeat.fit_repair.json": [
                 "check_judou",
                 "check_prosody",
                 "check_rhyme_repeat",
@@ -103,20 +75,71 @@ class ZeroShotToolingTests(unittest.TestCase):
                 "single_char_repeat_repair",
                 "substring_repeat_repair",
             ],
-            "configs/zero_shot/toolsets/style.operations.json": [
-                "imagery_map",
-                "style_contradiction_scan",
-                "style_rewrite",
-                "style_vectorize",
-                "syntax_map",
+            "configs/zero_shot/toolsets/base_repair_few_shot.json": [
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "example_lookup",
+                "get_rule",
+                "single_char_repeat_repair",
+                "substring_repeat_repair",
             ],
-            "configs/zero_shot/toolsets/repair.strict_repetition.json": [
+            "configs/zero_shot/toolsets/base_style_repair.json": [
                 "check_judou",
                 "check_prosody",
                 "check_rhyme_repeat",
                 "get_rule",
-                "repeat_repair",
-                "strict_repeat_check",
+                "single_char_repeat_repair",
+                "style_candidate_rewrite",
+                "style_fit",
+                "substring_repeat_repair",
+            ],
+            "configs/zero_shot/toolsets/base_style_repair_few_shot.json": [
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "example_lookup",
+                "get_rule",
+                "single_char_repeat_repair",
+                "style_candidate_rewrite",
+                "style_fit",
+                "substring_repeat_repair",
+            ],
+            "configs/zero_shot/toolsets/free_tool_calling.json": [
+                "allusion_search",
+                "char_lookup",
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "example_lookup",
+                "get_rule",
+                "imagery",
+                "phrase_suggest",
+                "repetition",
+                "rhyme_list",
+                "rhyme_lookup",
+                "single_char_repeat_repair",
+                "style_candidate_rewrite",
+                "style_fit",
+                "substring_repeat_repair",
+            ],
+            "configs/zero_shot/toolsets/free_tool_calling_few_shot.json": [
+                "allusion_search",
+                "char_lookup",
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "example_lookup",
+                "get_rule",
+                "imagery",
+                "phrase_suggest",
+                "repetition",
+                "rhyme_list",
+                "rhyme_lookup",
+                "single_char_repeat_repair",
+                "style_candidate_rewrite",
+                "style_fit",
+                "substring_repeat_repair",
             ],
         }
 
@@ -132,33 +155,47 @@ class ZeroShotToolingTests(unittest.TestCase):
                 self.assertEqual(registry.names(), sorted(expected_names), relative_path)
                 self.assertEqual(sorted(schema_names), sorted(expected_names), relative_path)
 
-    def test_strict_repetition_toolset_alias_sets_single_char_validation(self):
+    def test_zero_shot_config_directories_keep_base_and_few_shot_schemes(self):
         root = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as tmp:
-            source = _fake_fangcun_source(tmp)
-            registry = build_default_registry(
-                fangcun_path=str(source),
-                toolset_config_path=str(root / "configs/zero_shot/toolsets/repair.strict_repetition.json"),
-            )
+        self.assertEqual(
+            sorted(path.name for path in (root / "configs/zero_shot/toolsets").glob("*.json")),
+            [
+                "base.json",
+                "base_few_shot.json",
+                "base_repair.json",
+                "base_repair_few_shot.json",
+                "base_style_repair.json",
+                "base_style_repair_few_shot.json",
+                "free_tool_calling.json",
+                "free_tool_calling_few_shot.json",
+            ],
+        )
+        self.assertEqual(
+            sorted(path.name for path in (root / "configs/zero_shot/templates").glob("*.json")),
+            [
+                "base.json",
+                "base_few_shot.json",
+                "base_repair.json",
+                "base_repair_few_shot.json",
+                "base_style_repair.json",
+                "base_style_repair_few_shot.json",
+                "free_tool_calling.json",
+                "free_tool_calling_few_shot.json",
+            ],
+        )
 
-            response = registry.run(ToolRequest("strict_repeat_check", "风月，云月。"))
-
-        self.assertEqual(response.tool_name, "strict_repeat_check")
-        self.assertEqual(response.metadata["input"]["forbid_single_char_repetition"], True)
-        self.assertEqual(response.metadata["input"]["min_ngram_size"], 1)
-        self.assertEqual(response.metadata["input"]["validation_only"], True)
-        self.assertEqual(response.metrics["final_repetition_min_ngram_size"], 1)
-        self.assertEqual(response.metadata["repetitions"][0]["substring"], "月")
-        self.assertFalse(response.passed)
-
-    def test_curated_four_way_templates_expose_no_base_style_and_repair_tables(self):
+    def test_curated_templates_expose_expected_tool_tables(self):
         buffer = io.StringIO()
         root = Path(__file__).resolve().parents[1]
         templates = [
-            "configs/zero_shot/templates/no_tool.json",
-            "configs/zero_shot/templates/base_tool.json",
-            "configs/zero_shot/templates/base_style.json",
+            "configs/zero_shot/templates/base.json",
+            "configs/zero_shot/templates/base_few_shot.json",
             "configs/zero_shot/templates/base_repair.json",
+            "configs/zero_shot/templates/base_repair_few_shot.json",
+            "configs/zero_shot/templates/base_style_repair.json",
+            "configs/zero_shot/templates/base_style_repair_few_shot.json",
+            "configs/zero_shot/templates/free_tool_calling.json",
+            "configs/zero_shot/templates/free_tool_calling_few_shot.json",
         ]
         args = [
             "generate-suite",
@@ -184,16 +221,88 @@ class ZeroShotToolingTests(unittest.TestCase):
             tools = result["dry_run"].get("tools") or []
             tool_names_by_template[result["template"]] = [tool["function"]["name"] for tool in tools]
         self.assertEqual(exit_code, 0)
-        self.assertEqual(tool_names_by_template["no_tool"], [])
-        self.assertEqual(tool_names_by_template["base_tool"], ["get_rule", "check_judou", "check_prosody", "check_rhyme_repeat"])
         self.assertEqual(
-            sorted(tool_names_by_template["base_style"]),
-            sorted(["get_rule", "check_judou", "check_prosody", "check_rhyme_repeat", "style_vectorize", "style_rewrite", "imagery_map", "syntax_map", "style_contradiction_scan"]),
+            tool_names_by_template["base"],
+            ["get_rule", "check_judou", "check_prosody", "check_rhyme_repeat"],
+        )
+        self.assertEqual(
+            tool_names_by_template["base_few_shot"],
+            ["get_rule", "example_lookup", "check_judou", "check_prosody", "check_rhyme_repeat"],
         )
         self.assertEqual(
             tool_names_by_template["base_repair"],
-            ["get_rule", "check_judou", "check_prosody", "check_rhyme_repeat", "repeat_repair", "form_repeat_check"],
+            [
+                "get_rule",
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "single_char_repeat_repair",
+                "substring_repeat_repair",
+            ],
         )
+        self.assertEqual(
+            tool_names_by_template["base_repair_few_shot"],
+            [
+                "get_rule",
+                "example_lookup",
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "single_char_repeat_repair",
+                "substring_repeat_repair",
+            ],
+        )
+        self.assertEqual(
+            tool_names_by_template["base_style_repair"],
+            [
+                "get_rule",
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "single_char_repeat_repair",
+                "substring_repeat_repair",
+                "style_fit",
+                "style_candidate_rewrite",
+            ],
+        )
+        self.assertEqual(
+            tool_names_by_template["base_style_repair_few_shot"],
+            [
+                "get_rule",
+                "example_lookup",
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "single_char_repeat_repair",
+                "substring_repeat_repair",
+                "style_fit",
+                "style_candidate_rewrite",
+            ],
+        )
+        self.assertEqual(
+            sorted(tool_names_by_template["free_tool_calling"]),
+            sorted(
+                [
+                    "get_rule",
+                    "check_judou",
+                    "check_prosody",
+                    "check_rhyme_repeat",
+                    "single_char_repeat_repair",
+                    "substring_repeat_repair",
+                    "style_fit",
+                    "style_candidate_rewrite",
+                    "char_lookup",
+                    "rhyme_lookup",
+                    "rhyme_list",
+                    "phrase_suggest",
+                    "allusion_search",
+                    "example_lookup",
+                    "repetition",
+                    "imagery",
+                ]
+            ),
+        )
+        self.assertEqual(sorted(tool_names_by_template["free_tool_calling_few_shot"]), sorted(tool_names_by_template["free_tool_calling"]))
 
     def test_tool_calling_runner_uses_chat_tool_messages_when_available(self):
         model = _TwoRoundChatModel()

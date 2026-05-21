@@ -6,6 +6,12 @@
   "strict_json": true,
   "fallback_on_error": false,
   "tools": {
+    "style_fit": {
+      "schema_version": "style_fit.v1"
+    },
+    "style_candidate_rewrite": {
+      "schema_version": "style_candidate_rewrite.v1"
+    },
     "style_vectorize": {
       "schema_version": "style_vectorize.v1"
     },

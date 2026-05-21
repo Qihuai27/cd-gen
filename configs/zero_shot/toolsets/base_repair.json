@@ -3,8 +3,9 @@
     "get_rule",
     "check_judou",
     "check_prosody",
-    "repeat_repair",
-    "form_repeat_check"
+    "check_rhyme_repeat",
+    "single_char_repeat_repair",
+    "substring_repeat_repair"
   ],
   "limits": {
     "max_tool_rounds": 28,
@@ -14,7 +15,7 @@
     "tool_names": [
       "check_judou",
       "check_prosody",
-      "form_repeat_check"
+      "check_rhyme_repeat"
     ]
   },
   "tools": {
@@ -41,23 +42,18 @@
         "compact": true
       }
     },
-    "repeat_repair": {
-      "description": "Repair repeated text units. The tool automatically uses single-character repair for forms of 60 CJK characters or fewer, and 2+ character repair for longer forms.",
+    "check_rhyme_repeat": {
+      "description": "Final rhyme-foot dedupe check. Run after meter passes; duplicated rhyme feet must be revised.",
       "metadata_defaults": {
-        "auto_repetition_by_form_length": true,
-        "single_char_repetition_max_chars": 60,
-        "final_check_max_ngram_size": 6
+        "genre": "Ci",
+        "ensure_longpu": true
       }
     },
-    "form_repeat_check": {
-      "source": "repeat_repair",
-      "description": "Final form-aware repetition check. For forms <=60 CJK characters, repeated single characters fail; for forms >60, only repeated 2+ character units fail. Still returns repair targets and candidates.",
-      "metadata_defaults": {
-        "auto_repetition_by_form_length": true,
-        "single_char_repetition_max_chars": 60,
-        "final_check_max_ngram_size": 6,
-        "validation_only": true
-      }
+    "single_char_repeat_repair": {
+      "description": "Clean-input repeat repair for single-character repetition only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or other constraints; the tool derives and validates them internally."
+    },
+    "substring_repeat_repair": {
+      "description": "Clean-input repeat repair for repeated CJK substrings of length 2 or more only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or other constraints; the tool derives and validates them internally."
     }
   }
 }

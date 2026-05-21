@@ -29,6 +29,7 @@ def evaluate_records(
         total_chars = count_cjk(record.text)
         line_count = len(list(iter_nonempty_lines(record.text)))
         judou = _run_optional_tool(registry, "check_judou", record.text, record.cipai)
+        rhyme_repeat = _run_optional_tool(registry, "check_rhyme_repeat", record.text, record.cipai)
         prosody_tool_name = "check_prosody" if "check_prosody" in registry.names() else "prosody"
         prosody = registry.run(ToolRequest(prosody_tool_name, record.text, cipai=record.cipai))
         repetition = registry.run(ToolRequest("repetition", record.text, cipai=record.cipai))
@@ -52,7 +53,11 @@ def evaluate_records(
         prosody_violation_count = _numeric_metric(prosody.metrics, "violation_count", len(prosody.issues))
         prosody_checked_chars = _prosody_denominator(prosody.metrics, total_chars)
         out_of_prosody_ratio = prosody_violation_count / max(prosody_checked_chars, 1)
-        final_validation_passed = bool(prosody.passed and (judou.passed if judou else True))
+        final_validation_passed = bool(
+            prosody.passed
+            and (judou.passed if judou else True)
+            and (rhyme_repeat.passed if rhyme_repeat else True)
+        )
         post_check_passed = bool(repetition.passed and imagery.passed)
         tool_call_metrics = _tool_call_metrics(record.metadata)
 
@@ -66,6 +71,8 @@ def evaluate_records(
                 "line_count": line_count,
                 "judou_passed": judou.passed if judou else None,
                 "judou_violation_count": _numeric_metric(judou.metrics, "violation_count", len(judou.issues)) if judou else None,
+                "rhyme_repeat_passed": rhyme_repeat.passed if rhyme_repeat else None,
+                "rhyme_repeat_violation_count": _numeric_metric(rhyme_repeat.metrics, "violation_count", len(rhyme_repeat.issues)) if rhyme_repeat else None,
                 "prosody_passed": prosody.passed,
                 "prosody_tool_name": prosody_tool_name,
                 "prosody_violation_count": prosody_violation_count,
@@ -92,6 +99,7 @@ def evaluate_records(
                 "tool_calls": tool_call_metrics,
                 "tools": {
                     **({"check_judou": judou.to_dict()} if judou else {}),
+                    **({"check_rhyme_repeat": rhyme_repeat.to_dict()} if rhyme_repeat else {}),
                     "prosody": prosody.to_dict(),
                     "repetition": repetition.to_dict(),
                     "imagery": imagery.to_dict(),
@@ -105,6 +113,7 @@ def evaluate_records(
 
     prosody_passes = sum(1 for row in rows if row["prosody_passed"])
     judou_rows = [row for row in rows if row["judou_passed"] is not None]
+    rhyme_repeat_rows = [row for row in rows if row["rhyme_repeat_passed"] is not None]
     tool_call_count_totals = Counter()
     for row in rows:
         tool_call_count_totals.update(row["tool_calls"]["per_tool_counts"])
@@ -112,6 +121,7 @@ def evaluate_records(
         "total": total,
         "prosody_pass_rate": prosody_passes / total,
         "judou_pass_rate": _pass_rate(row["judou_passed"] for row in judou_rows),
+        "rhyme_repeat_pass_rate": _pass_rate(row["rhyme_repeat_passed"] for row in rhyme_repeat_rows),
         "final_validation_pass_rate": _pass_rate(row["final_validation_passed"] for row in rows),
         "out_of_prosody_ratio_average": _average(row["out_of_prosody_ratio"] for row in rows),
         "content_repetition_rate_average": _average(row["content_repetition_rate"] for row in rows),

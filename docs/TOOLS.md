@@ -38,18 +38,35 @@ PYTHONPATH=src python3 -m longci_bench.cli tool-contract \
 Ready-to-use toolset config files:
 
 ```text
-configs/zero_shot/toolsets/base.strict_judou_then_meter.json
-configs/zero_shot/toolsets/base_tool.json
-configs/zero_shot/toolsets/base_style.json
+configs/zero_shot/toolsets/base.json
+configs/zero_shot/toolsets/base_few_shot.json
 configs/zero_shot/toolsets/base_repair.json
-configs/zero_shot/toolsets/extra.validation.json
-configs/zero_shot/toolsets/lexical.reference.json
-configs/zero_shot/toolsets/post_check.json
-configs/zero_shot/toolsets/repeat.fit_repair.json
-configs/zero_shot/toolsets/style.operations.json
-configs/zero_shot/toolsets/repair.strict_repetition.json
+configs/zero_shot/toolsets/base_repair_few_shot.json
+configs/zero_shot/toolsets/base_style_repair.json
+configs/zero_shot/toolsets/base_style_repair_few_shot.json
+configs/zero_shot/toolsets/free_tool_calling.json
+configs/zero_shot/toolsets/free_tool_calling_few_shot.json
 configs/style_tools.api.example.json
 ```
+
+The zero-shot config layer keeps four base schemes plus matching few-shot
+variants:
+
+- `base.json`: rule lookup plus local validation gates.
+- `base_few_shot.json`: base validators plus `example_lookup` before drafting.
+- `base_repair.json`: base validators plus `single_char_repeat_repair` and
+  `substring_repeat_repair`.
+- `base_repair_few_shot.json`: base repair with `example_lookup` before
+  drafting.
+- `base_style_repair.json`: base repair plus `style_fit` and
+  `style_candidate_rewrite`.
+- `base_style_repair_few_shot.json`: base style repair with `example_lookup`
+  before drafting.
+- `free_tool_calling.json`: the clean model-facing surface for free tool
+  selection, including base validators, clean repeat/style repair, lexical
+  reference tools, and post-check diagnostics.
+- `free_tool_calling_few_shot.json`: free tool selection with an explicit
+  example-lookup requirement before drafting.
 
 ### Base Tools
 
@@ -71,6 +88,7 @@ model exposure unless an experiment explicitly needs them.
 |------|-----------|
 | `prosody` | Full validation surface overlaps `check_prosody`; exposing both can make model tool choice noisier |
 | `rule_lookup` | Broad rule search overlaps `get_rule`; useful for exploration, not default drafting |
+| `example_lookup` | Network reference tool for example ci works; use only when an experiment wants external examples |
 
 ### Lexical Tools
 
@@ -85,6 +103,22 @@ and a normalized `metadata.results` list while preserving older specific keys.
 | `rhyme_list` | optional `P`/`Z` tone filter | `book`, `tone`, `limit` | `metadata.result` |
 | `phrase_suggest` | anchor character or phrase | `mode`, `length`, `tone`, `limit` | `metadata.suggestions` |
 | `allusion_search` | allusion keyword | `limit` | `metadata.entries` |
+
+### Example Lookup
+
+`example_lookup` wraps `https://checker.sjtuguoxue.space/api` as a canonical
+tool response. It is intentionally not in the base toolset.
+
+- To find remote rule names, call it with `metadata.mode="rules"` and `text`
+  as only the cipai/rule search query, for example `水调歌头`. The service
+  genre value must be `Ci` or `Shi`; the adapter also accepts `词`/`诗` and
+  normalizes them.
+- To fetch examples, call it with `metadata.mode="examples"` and `text` or
+  `metadata.rule_name` as only the exact rule name, for example
+  `水调歌头_龙谱_格一`.
+- Output uses `metadata.results` for the model-facing list. In rules mode this
+  is compact rule candidates; in examples mode this is example works with
+  `title`, `author`, `dynasty`, `type`, `content`, and `content_char_count`.
 
 ### Post-Check Tools
 
@@ -140,6 +174,20 @@ is a dependency-free local heuristic implementation shaped like the future
 API-fitted backend. They keep the same `ToolRequest -> ToolResponse` surface,
 but their main results are structured language-operation objects instead of
 prompt guidance.
+
+The preferred clean API-fitted entries are:
+
+| Tool | Operation | Main output |
+|------|-----------|-------------|
+| `style_fit` | judge the full text or one internally located target sentence against `metadata.target_style`; derives rule context if `metadata.target_sentence` is supplied | style score, contradictions with spans, nearest styles |
+| `style_candidate_rewrite` | rewrite one target sentence toward `metadata.target_style`; derives rule windows internally and validates patched full text | `metadata.validated_candidates`, `metadata.best_candidate` |
+
+Both clean style tools reject caller-supplied style vectors, contradiction
+spans, prosody constraints, rule windows, or candidate constraints with
+`illegal_external_constraint`. `style_candidate_rewrite` accepts only the
+complete ci body in `text`, `cipai`, and `metadata.target_style` plus
+`metadata.target_sentence`; candidate sentences are patched back into the full
+text before local validation.
 
 These tools are grouped as `style_tool` and are not part of the default base
 toolset. See `docs/STYLE_TOOLS.md` for the protocol details and

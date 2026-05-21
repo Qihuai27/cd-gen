@@ -9,8 +9,7 @@ export tool schemas, and run an OpenAI-compatible tool-call loop from the CLI.
 Start from:
 
 ```bash
-configs/toolset.zero_shot.example.json
-configs/zero_shot/toolsets/base.strict_judou_then_meter.json
+configs/zero_shot/toolsets/base.json
 ```
 
 The config supports:
@@ -41,14 +40,14 @@ Example alias:
 ```bash
 PYTHONPATH=src python3 -m longci_bench.cli tool-schema \
   --poetics-data-dir data/fangcun/config \
-  --toolset-config configs/toolset.zero_shot.example.json
+  --toolset-config configs/zero_shot/toolsets/base.json
 ```
 
 The output is OpenAI-compatible `tools` JSON and can be inspected before a run.
 
 ## 3. Base Tool MVP
 
-The current MVP keeps the full local poetics tools in the registry but exposes three
+The current MVP keeps the full local poetics tools in the registry but exposes four
 lightweight base tools to models:
 
 - `get_rule`: returns `char_count`, `sentence_char_counts`,
@@ -73,17 +72,28 @@ configs/zero_shot/toolsets/
 
 The main grouped configs are:
 
-- `base.strict_judou_then_meter.json`: default base tools.
-- `extra.validation.json`: overlapping/broader validation and rule-search tools.
-- `lexical.reference.json`: character, rhyme, phrase, and allusion reference tools.
-- `post_check.json`: after-generation repetition and imagery diagnostics.
-- `repeat.fit_repair.json`: clean-input repeat repair with separate
-  `single_char_repeat_repair` and `substring_repeat_repair` tools.
+- `base.json`: default base tools.
+- `base_few_shot.json`: base tools plus `example_lookup`; the paired template
+  requires remote examples before drafting.
+- `base_repair.json`: base validation plus clean-input repeat repair; it exposes
+  `single_char_repeat_repair` and `substring_repeat_repair`, not the older broad
+  repeat surface.
+- `base_repair_few_shot.json`: base repair plus required remote examples before
+  drafting.
+- `base_style_repair.json`: base repair plus clean-input style judging and
+  one-sentence style rewrite through `style_fit` and
+  `style_candidate_rewrite`.
+- `base_style_repair_few_shot.json`: base style repair plus required remote
+  examples before drafting.
+- `free_tool_calling.json`: clean free-choice tool surface with base validators,
+  clean repeat/style repair, lexical reference tools, and post-check diagnostics.
+- `free_tool_calling_few_shot.json`: free-choice surface with an explicit
+  `example_lookup` step before drafting.
 
 The strict default is:
 
 ```bash
-configs/zero_shot/toolsets/base.strict_judou_then_meter.json
+configs/zero_shot/toolsets/base.json
 ```
 
 It applies final local validation with `check_judou`, `check_prosody`, and
@@ -125,7 +135,7 @@ Run:
 longci-bench generate \
   --model-config configs/model.writing.openai_compatible.local.json \
   --poetics-data-dir data/fangcun/config \
-  --toolset-config configs/zero_shot/toolsets/base.strict_judou_then_meter.json \
+  --toolset-config configs/zero_shot/toolsets/base.json \
   --cipai 卜算子 \
   --prompt "以驿外梅花为意，作《卜算子》一阕。"
 ```
@@ -150,17 +160,7 @@ longci-bench generate \
   --dry-run \
   --model-config configs/model.writing.openai_compatible.local.json \
   --poetics-data-dir data/fangcun/config \
-  --toolset-config configs/zero_shot/toolsets/base.strict_judou_then_meter.json \
-  --cipai 卜算子 \
-  --prompt "以驿外梅花为意，作《卜算子》一阕。"
-```
-
-For a no-tool baseline:
-
-```bash
-longci-bench generate \
-  --no-tools \
-  --model-config configs/model.writing.openai_compatible.local.json \
+  --toolset-config configs/zero_shot/toolsets/base.json \
   --cipai 卜算子 \
   --prompt "以驿外梅花为意，作《卜算子》一阕。"
 ```
@@ -183,7 +183,7 @@ longci-bench generate \
   --stream \
   --model-config configs/model.writing.openai_compatible.local.json \
   --poetics-data-dir data/fangcun/config \
-  --toolset-config configs/zero_shot/toolsets/base.strict_judou_then_meter.json \
+  --toolset-config configs/zero_shot/toolsets/base.json \
   --cipai 疏影 \
   --prompt "以南京古城墙为主题，写作一首疏影。"
 ```

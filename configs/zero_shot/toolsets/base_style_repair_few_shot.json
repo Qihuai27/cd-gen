@@ -1,0 +1,71 @@
+{
+  "include": [
+    "get_rule",
+    "example_lookup",
+    "check_judou",
+    "check_prosody",
+    "check_rhyme_repeat",
+    "single_char_repeat_repair",
+    "substring_repeat_repair",
+    "style_fit",
+    "style_candidate_rewrite"
+  ],
+  "limits": {
+    "max_tool_rounds": 36,
+    "max_tool_calls_per_tool": 12
+  },
+  "final_validation": {
+    "tool_names": [
+      "check_judou",
+      "check_prosody",
+      "check_rhyme_repeat"
+    ]
+  },
+  "tools": {
+    "get_rule": {
+      "description": "Get the cipai structure before drafting, repair, or style rewrite. text must be only the cipai/rule name.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "example_lookup": {
+      "description": "Few-shot reference tool for remote example ci works. Before drafting, if the exact rule name is unknown, call with metadata.mode='rules' and text as only the cipai/rule search query; then call with metadata.mode='examples' and text or metadata.rule_name as only the exact rule name such as 水调歌头_龙谱_格一. Use examples as structure/style references only; do not copy full lines, titles, or themes."
+    },
+    "check_judou": {
+      "description": "Check the exact ci body for character count and judou break positions.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_prosody": {
+      "description": "Check tones and rhymes for the exact ci body after check_judou passes.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "rhyme_book_name": "Cilinzhengyun",
+        "ensure_longpu": true,
+        "compact": true
+      }
+    },
+    "check_rhyme_repeat": {
+      "description": "Final rhyme-foot dedupe check. Run after meter passes; duplicated rhyme feet must be revised.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "single_char_repeat_repair": {
+      "description": "Clean-input repeat repair for single-character repetition only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or other constraints; the tool derives and validates them internally."
+    },
+    "substring_repeat_repair": {
+      "description": "Clean-input repeat repair for repeated CJK substrings of length 2 or more only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or other constraints; the tool derives and validates them internally."
+    },
+    "style_fit": {
+      "description": "Clean-input style judge. text must be the full ci body or text to judge. metadata may contain only target_style and optional target_sentence. Do not provide style vectors, contradiction spans, prosody constraints, rule windows, or rewrite targets; the tool derives context internally."
+    },
+    "style_candidate_rewrite": {
+      "description": "Clean-input style rewrite for one target sentence. text must be the complete ci body, cipai must be set, and metadata may contain only target_style and target_sentence. Do not provide tone, rhyme, char count, style vectors, rule windows, or candidate constraints; the tool derives and validates them internally."
+    }
+  }
+}

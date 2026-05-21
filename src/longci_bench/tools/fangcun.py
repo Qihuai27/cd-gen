@@ -24,6 +24,7 @@ LOCAL_POETICS_BASE_TOOL_NAMES = [
     "get_rule",
     "check_judou",
     "check_prosody",
+    "check_rhyme_repeat",
 ]
 LOCAL_POETICS_EXTRA_TOOL_NAMES = [
     "prosody",
@@ -1001,6 +1002,111 @@ class FangcunBaseProsodyTool(Tool):
         return response
 
 
+class FangcunRhymeRepeatTool(Tool):
+    name = "check_rhyme_repeat"
+    description = (
+        "Check whether rhyme-foot characters repeat at cipai rhyme positions. Input text must be only "
+        "the exact ci body; use after check_judou and check_prosody. If it fails, revise duplicated "
+        "rhyme feet and re-run this check."
+    )
+    tool_group = "base_tool"
+    usage_stage = "final_validation"
+    model_exposure = "base"
+    tags = ("rhyme", "rhyme_foot", "dedupe", "body_only")
+
+    def __init__(self, client: FangcunDataClient, default_genre: str = "Ci", default_ensure_longpu: bool = True):
+        self.client = client
+        self.default_genre = default_genre
+        self.default_ensure_longpu = default_ensure_longpu
+
+    def input_schema(self) -> Dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": (
+                        "Only the exact ci body to check. Do not include title, cipai label, "
+                        "prompt, notes, or explanation."
+                    ),
+                },
+                "cipai": {
+                    "type": "string",
+                    "description": "Requested cipai/rule name, e.g. 疏影. Required unless metadata.rule_name is set.",
+                },
+                "metadata": {
+                    "type": "object",
+                    "properties": {
+                        "genre": {"type": "string", "enum": ["Shi", "Ci"]},
+                        "rule_name": {"type": "string"},
+                        "ensure_longpu": {"type": "boolean"},
+                    },
+                },
+            },
+            "required": ["text"],
+        }
+
+    def run(self, request: ToolRequest) -> ToolResponse:
+        metadata = request.metadata or {}
+        genre = str(metadata.get("genre") or self.default_genre)
+        query = str(metadata.get("rule_name") or request.cipai or "").strip()
+        ensure_longpu = _as_bool(metadata.get("ensure_longpu"), self.default_ensure_longpu)
+        selected = _select_rule_dict(self.client, genre=genre, query=query, ensure_longpu=ensure_longpu)
+        if selected is None:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=[issue("not_found", "No local poetics rule matched the cipai/rule name.", expected=query, actual=None)],
+                metrics={"result_count": 0},
+                metadata={"source": LOCAL_POETICS_SOURCE, "genre": genre, "query": query},
+            )
+
+        summary = _lightweight_rule_summary(selected)
+        position_map = _cleaned_position_map(request.text)
+        rhyme_positions = [
+            position
+            for position in sorted(position + 1 for position in _get_break_positions(selected.get("rhyme_rule", {}) or {}))
+            if 0 < int(position) <= len(position_map)
+        ]
+        rhyme_feet = [
+            _rhyme_foot_payload(position, position_map[position - 1])
+            for position in rhyme_positions
+        ]
+        duplicates = _duplicate_rhyme_feet(rhyme_feet)
+        issues = [
+            _duplicate_rhyme_issue(duplicate)
+            for duplicate in duplicates
+        ]
+
+        return ToolResponse(
+            self.name,
+            passed=not issues,
+            issues=issues,
+            metrics={
+                "violation_count": len(issues),
+                "rhyme_foot_count": len(rhyme_feet),
+                "duplicate_rhyme_foot_count": len(duplicates),
+                "checked_chars": len(position_map),
+                "expected_chars": summary["char_count"],
+            },
+            metadata={
+                "source": LOCAL_POETICS_SOURCE,
+                "genre": genre,
+                "query": query,
+                "ensure_longpu": ensure_longpu,
+                "rule": summary,
+                "rhyme_feet": rhyme_feet,
+                "duplicate_rhyme_feet": duplicates,
+                "repair_targets": _rhyme_repair_targets(duplicates),
+                "issue_summary": [_issue_summary(item) for item in issues],
+                "repair_note": (
+                    "韵脚字不得重复。优先保留第一次出现的韵脚，修改后续重复韵脚；可调用 repeat_repair "
+                    "获取局部改写候选，但最终必须重新通过 check_judou、check_prosody 和 check_rhyme_repeat。"
+                ),
+            },
+        )
+
+
 class FangcunCharLookupTool(Tool):
     name = "char_lookup"
     description = "Lexical tool: look up character tones, rhyme categories, and optional definitions."
@@ -1516,6 +1622,79 @@ def _judou_position_issue(issue_type: str, position_1based: int, position_map: L
         column=span.column if span else None,
         text=span.text if span else None,
     )
+
+
+def _rhyme_foot_payload(position_1based: int, span: TextSpan) -> Dict[str, Any]:
+    return {
+        "position_1based": position_1based,
+        "text": span.text,
+        "line": span.line,
+        "column": span.column,
+        "span": span.to_dict(),
+    }
+
+
+def _duplicate_rhyme_feet(rhyme_feet: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    by_char: Dict[str, List[Dict[str, Any]]] = {}
+    for foot in rhyme_feet:
+        text = str(foot.get("text") or "")
+        if not text or text == PLACEHOLDER:
+            continue
+        by_char.setdefault(text, []).append(foot)
+    duplicates = []
+    for text, feet in by_char.items():
+        if len(feet) < 2:
+            continue
+        duplicates.append(
+            {
+                "text": text,
+                "positions_1based": [int(foot["position_1based"]) for foot in feet],
+                "occurrence_count": len(feet),
+                "keep": feet[0],
+                "replace_targets": feet[1:],
+                "occurrences": feet,
+            }
+        )
+    return sorted(duplicates, key=lambda item: item["positions_1based"][0])
+
+
+def _duplicate_rhyme_issue(duplicate: Dict[str, Any]) -> Dict[str, Any]:
+    first_target = duplicate["replace_targets"][0] if duplicate.get("replace_targets") else duplicate["occurrences"][0]
+    span_dict = first_target.get("span") or {}
+    positions = "、".join(str(position) for position in duplicate["positions_1based"])
+    return issue(
+        "duplicate_rhyme_foot",
+        f"韵脚「{duplicate['text']}」重复出现在第 {positions} 字；韵脚字需要去重。",
+        span=TextSpan(**span_dict) if span_dict else None,
+        expected="韵脚字不重复",
+        actual=str(duplicate["text"]),
+        position_1based=first_target.get("position_1based"),
+        line=first_target.get("line"),
+        column=first_target.get("column"),
+        text=first_target.get("text"),
+        duplicate_positions_1based=duplicate["positions_1based"],
+        keep_position_1based=duplicate["keep"].get("position_1based"),
+        replace_positions_1based=[target.get("position_1based") for target in duplicate.get("replace_targets", [])],
+    )
+
+
+def _rhyme_repair_targets(duplicates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    targets = []
+    for duplicate in duplicates:
+        for target in duplicate.get("replace_targets", []):
+            targets.append(
+                {
+                    "type": "rhyme_foot_replace",
+                    "text": duplicate["text"],
+                    "position_1based": target.get("position_1based"),
+                    "line": target.get("line"),
+                    "column": target.get("column"),
+                    "span": target.get("span"),
+                    "keep_position_1based": duplicate["keep"].get("position_1based"),
+                    "reason": "duplicate_rhyme_foot",
+                }
+            )
+    return targets
 
 
 def _compact_rule_constraints(rule: Dict[str, Any]) -> Dict[str, Any]:

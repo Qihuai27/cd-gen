@@ -1,9 +1,12 @@
 import unittest
 
-from longci_bench.schemas import ToolRequest
+from longci_bench.schemas import ToolRequest, ToolResponse
 from longci_bench.tools import (
+    CallableTool,
     ImageryMapTool,
+    StyleCandidateRewriteTool,
     StyleContradictionScanTool,
+    StyleFitTool,
     StyleRewriteTool,
     StyleVectorizeTool,
     SyntaxMapTool,
@@ -21,6 +24,8 @@ class StyleToolTests(unittest.TestCase):
             set(contract["tool_groups"]["style_tool"]["tools"]),
             {
                 "style_vectorize",
+                "style_fit",
+                "style_candidate_rewrite",
                 "style_rewrite",
                 "imagery_map",
                 "syntax_map",
@@ -101,6 +106,261 @@ class StyleToolTests(unittest.TestCase):
         contradiction_types = {item["type"] for item in response.metadata["contradictions"]}
         self.assertIn("register", contradiction_types)
         self.assertIsNotNone(response.issues[0]["span"]["line"])
+
+    def test_style_fit_rejects_external_constraints(self):
+        response = StyleFitTool().run(
+            ToolRequest(
+                "style_fit",
+                "开心漂亮的月光。",
+                metadata={"target_style": "jiang_kui_qingkong", "style_vector": {"x": 1}},
+            )
+        )
+
+        self.assertFalse(response.passed)
+        self.assertEqual(response.issues[0]["type"], "illegal_external_constraint")
+        self.assertEqual(response.issues[0]["illegal_keys"], ["style_vector"])
+
+    def test_style_fit_can_use_rule_derived_target_sentence_context(self):
+        captured = []
+
+        def backend(payload):
+            captured.append(dict(payload))
+            return {
+                "style_score": 0.3,
+                "contradictions": [
+                    {
+                        "type": "register",
+                        "span": {"start": 0, "end": 2, "text": "开心"},
+                        "severity": "high",
+                    }
+                ],
+            }
+
+        tool = StyleFitTool(rule_tool=_rule_tool([2, 4]), fitting_backend=backend)
+        response = tool.run(
+            ToolRequest(
+                "style_fit",
+                "风月，开心漂亮。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "开心漂亮"},
+            )
+        )
+
+        self.assertFalse(response.passed)
+        self.assertEqual(captured[0]["target_sentence"], "开心漂亮")
+        self.assertEqual(captured[0]["rule_window"]["sentence_char_count"], 4)
+        self.assertEqual(response.metadata["target_sentence"]["sentence_index_1based"], 2)
+        self.assertEqual(response.issues[0]["span"]["start"], 3)
+
+    def test_style_fit_full_text_does_not_require_rule_backend(self):
+        response = StyleFitTool().run(
+            ToolRequest(
+                "style_fit",
+                "淡月涵江，短笛在远。",
+                metadata={"target_style": "jiang_kui_qingkong"},
+            )
+        )
+
+        self.assertTrue(response.passed)
+        self.assertIsNone(response.metadata["target_sentence"])
+        self.assertGreater(response.metrics["style_score"], 0.5)
+
+    def test_style_fit_target_sentence_requires_rule_backend(self):
+        response = StyleFitTool().run(
+            ToolRequest(
+                "style_fit",
+                "风月，开心漂亮。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "开心漂亮"},
+            )
+        )
+
+        self.assertFalse(response.passed)
+        self.assertEqual(response.issues[0]["type"], "rule_backend_required")
+
+    def test_style_candidate_rewrite_rejects_external_constraints(self):
+        tool = StyleCandidateRewriteTool(rule_tool=_rule_tool([4]))
+
+        response = tool.run(
+            ToolRequest(
+                "style_candidate_rewrite",
+                "月光照船。",
+                cipai="疏影",
+                metadata={
+                    "target_style": "jiang_kui_qingkong",
+                    "target_sentence": "月光照船",
+                    "prosody_constraints": {"char_count": 4},
+                },
+            )
+        )
+
+        self.assertFalse(response.passed)
+        self.assertEqual(response.issues[0]["type"], "illegal_external_constraint")
+
+    def test_style_candidate_rewrite_backend_receives_internal_rule_window(self):
+        captured = []
+
+        def backend(payload):
+            captured.append(dict(payload))
+            return {"candidates": [{"sentence": "淡月归舟", "risk": "low"}]}
+
+        tool = StyleCandidateRewriteTool(
+            rule_tool=_rule_tool([4]),
+            judou_tool=_pass_tool("check_judou"),
+            prosody_tool=_pass_tool("check_prosody"),
+            rhyme_repeat_tool=_pass_tool("check_rhyme_repeat"),
+            fitting_backend=backend,
+        )
+        response = tool.run(
+            ToolRequest(
+                "style_candidate_rewrite",
+                "月光照船。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "月光照船"},
+            )
+        )
+
+        self.assertTrue(response.passed)
+        self.assertEqual(captured[0]["target_sentence"], "月光照船")
+        self.assertEqual(captured[0]["rule_window"]["sentence_char_count"], 4)
+        self.assertEqual(captured[0]["style_profile"]["style_id"], "jiang_kui_qingkong")
+        self.assertEqual(response.metadata["best_candidate"]["sentence"], "淡月归舟")
+        self.assertEqual(response.metadata["best_candidate"]["patched_text"], "淡月归舟。")
+
+    def test_style_candidate_rewrite_requires_unique_target_sentence(self):
+        tool = StyleCandidateRewriteTool(rule_tool=_rule_tool([4, 4]))
+
+        missing = tool.run(
+            ToolRequest(
+                "style_candidate_rewrite",
+                "月光照船，淡月归舟。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "江月孤舟"},
+            )
+        )
+        ambiguous = tool.run(
+            ToolRequest(
+                "style_candidate_rewrite",
+                "月光照船，月光照船。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "月光照船"},
+            )
+        )
+
+        self.assertFalse(missing.passed)
+        self.assertEqual(missing.issues[0]["type"], "target_sentence_not_found")
+        self.assertFalse(ambiguous.passed)
+        self.assertEqual(ambiguous.issues[0]["type"], "ambiguous_target_sentence")
+
+    def test_style_candidate_rewrite_filters_wrong_char_count(self):
+        def backend(payload):
+            return {"candidates": [{"sentence": "淡月", "risk": "low"}]}
+
+        tool = StyleCandidateRewriteTool(
+            rule_tool=_rule_tool([4]),
+            judou_tool=_pass_tool("check_judou"),
+            prosody_tool=_pass_tool("check_prosody"),
+            rhyme_repeat_tool=_pass_tool("check_rhyme_repeat"),
+            fitting_backend=backend,
+        )
+
+        response = tool.run(
+            ToolRequest(
+                "style_candidate_rewrite",
+                "月光照船。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "月光照船"},
+            )
+        )
+
+        self.assertFalse(response.passed)
+        validation = response.metadata["rejected_candidates"][0]["validation"]
+        self.assertFalse(validation["sentence_char_count_passed"])
+        self.assertEqual(validation["expected_sentence_char_count"], 4)
+        self.assertEqual(validation["actual_sentence_char_count"], 2)
+
+    def test_style_candidate_rewrite_filters_high_style_contradiction(self):
+        def backend(payload):
+            return {"candidates": [{"sentence": "开心漂亮", "risk": "high"}]}
+
+        tool = StyleCandidateRewriteTool(
+            rule_tool=_rule_tool([4]),
+            judou_tool=_pass_tool("check_judou"),
+            prosody_tool=_pass_tool("check_prosody"),
+            rhyme_repeat_tool=_pass_tool("check_rhyme_repeat"),
+            fitting_backend=backend,
+        )
+
+        response = tool.run(
+            ToolRequest(
+                "style_candidate_rewrite",
+                "月光照船。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "月光照船"},
+            )
+        )
+
+        self.assertFalse(response.passed)
+        validation = response.metadata["rejected_candidates"][0]["validation"]
+        self.assertFalse(validation["style_passed"])
+        self.assertGreater(validation["style_contradiction_count"], 0)
+
+    def test_style_candidate_rewrite_validates_patched_full_text(self):
+        seen = []
+
+        def backend(payload):
+            return {"candidates": [{"sentence": "淡月归舟", "risk": "low"}]}
+
+        def prosody_handler(request):
+            seen.append(request.text)
+            return ToolResponse(request.tool_name, passed=False)
+
+        tool = StyleCandidateRewriteTool(
+            rule_tool=_rule_tool([4]),
+            judou_tool=_pass_tool("check_judou"),
+            prosody_tool=CallableTool("check_prosody", prosody_handler),
+            rhyme_repeat_tool=_pass_tool("check_rhyme_repeat"),
+            fitting_backend=backend,
+        )
+        response = tool.run(
+            ToolRequest(
+                "style_candidate_rewrite",
+                "月光照船。",
+                cipai="疏影",
+                metadata={"target_style": "jiang_kui_qingkong", "target_sentence": "月光照船"},
+            )
+        )
+
+        self.assertFalse(response.passed)
+        self.assertEqual(seen, ["淡月归舟。"])
+        self.assertEqual(response.issues[0]["type"], "candidate_validation_failed")
+        self.assertEqual(response.metadata["rejected_candidates"][0]["validation"]["check_prosody"], False)
+
+
+def _rule_tool(sentence_counts):
+    tone_cycle = ["P", "Z"]
+    tone_pattern = [tone_cycle[index % 2] for index in range(sum(sentence_counts))]
+
+    def handler(request):
+        return ToolResponse(
+            "get_rule",
+            passed=True,
+            metadata={
+                "rule": {
+                    "char_count": sum(sentence_counts),
+                    "sentence_char_counts": list(sentence_counts),
+                    "tone_pattern": tone_pattern,
+                    "rhyme_positions_1based": [],
+                    "caesura_1based": [],
+                }
+            },
+        )
+
+    return CallableTool("get_rule", handler)
+
+
+def _pass_tool(name):
+    return CallableTool(name, lambda request: ToolResponse(request.tool_name, passed=True))
 
 
 if __name__ == "__main__":

@@ -11,20 +11,33 @@ import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from ..schemas import TextSpan, ToolRequest, ToolResponse, issue
-from ..text import count_cjk, find_literal_spans, normalized_cjk
+from ..text import cjk_chars, count_cjk, find_literal_spans, line_column_at, normalized_cjk
 from .base import Tool
+from .repeat_repair import (
+    SentenceSegment,
+    _local_context,
+    _resolve_target_sentence,
+    _segments_from_punctuation,
+    _segments_from_rule_counts,
+    _sentence_rule_window,
+    _target_sentence_metadata,
+)
 
 
 STYLE_TOOL_NAMES = [
+    "style_fit",
+    "style_candidate_rewrite",
     "style_vectorize",
     "style_rewrite",
     "imagery_map",
     "syntax_map",
     "style_contradiction_scan",
 ]
+_STYLE_FIT_ALLOWED_METADATA_KEYS = {"target_style", "target_sentence"}
+_STYLE_CANDIDATE_ALLOWED_METADATA_KEYS = {"target_style", "target_sentence"}
 
 STYLE_DIMENSIONS = [
     "imagery_cold_light",
@@ -337,17 +350,526 @@ class StyleContradictionScanTool(StyleTool):
         )
 
 
-def build_style_tools(config_path: Optional[str] = None) -> List[Tool]:
+class StyleFitTool(StyleTool):
+    name = "style_fit"
+    description = (
+        "Clean-input API-fitted style judge. text must be the complete ci body or text to judge; "
+        "metadata may contain only target_style and optional target_sentence. The tool derives "
+        "rule sentence context internally when target_sentence is supplied."
+    )
+    usage_stage = "analysis"
+    tags = ("style", "judge", "api_fitted_language_tool", "clean_input")
+    schema_version = "style_fit.v1"
+
+    def __init__(
+        self,
+        style_db: Optional[StyleDatabase] = None,
+        schema_version: Optional[str] = None,
+        rule_tool: Optional[Tool] = None,
+        fitting_backend: Optional[Callable[[Mapping[str, Any]], Mapping[str, Any]]] = None,
+        threshold: float = 0.55,
+    ):
+        super().__init__(style_db=style_db, schema_version=schema_version)
+        self.rule_tool = rule_tool
+        self.fitting_backend = fitting_backend
+        self.threshold = threshold
+
+    def input_schema(self) -> Dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "Complete ci body or full text to judge. Do not send hidden style vectors or constraints.",
+                },
+                "cipai": {"type": "string", "description": "Cipai name, used only to derive target_sentence context when available."},
+                "metadata": {
+                    "type": "object",
+                    "properties": {
+                        "target_style": {"type": "string", "description": "Target style label or style_id."},
+                        "target_sentence": {
+                            "type": "string",
+                            "description": "Optional exact sentence to judge inside the full text.",
+                        },
+                    },
+                    "required": ["target_style"],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["text", "metadata"],
+        }
+
+    def run(self, request: ToolRequest) -> ToolResponse:
+        illegal = _illegal_style_metadata(request.metadata, _STYLE_FIT_ALLOWED_METADATA_KEYS)
+        if illegal:
+            return _illegal_style_response(self.name, illegal)
+        target_style = _target_style(request.metadata)
+        if not target_style:
+            return self._missing(request, "missing_target_style", "style_fit requires metadata.target_style.")
+        target = _resolve_style_text(request, self.rule_tool)
+        if target["issue"]:
+            return ToolResponse(self.name, passed=False, issues=[target["issue"]], metrics={}, metadata={})
+        profile = self.style_db.get(target_style)
+        payload = {
+            "task": "style_fit",
+            "target_style": target_style,
+            "text": target["text"],
+            "cipai": request.cipai or "",
+            "target_sentence": target.get("target_sentence"),
+            "target_sentence_index_1based": target.get("target_sentence_index_1based"),
+            "local_context": target.get("local_context"),
+            "rule_window": target.get("rule_window"),
+            "style_profile": _profile_payload(profile),
+            "output_schema": {
+                "style_score": "number in [0,1]",
+                "contradictions": [{"type": "string", "span": "object", "severity": "low|medium|high"}],
+            },
+        }
+        decision = self._call_fitting_backend(payload, profile)
+        contradictions = _normalized_contradictions(decision.get("contradictions"), target)
+        issues = [
+            issue(
+                "style_contradiction",
+                f"{item['type']} conflicts with target style.",
+                span=TextSpan(**item["span"]),
+                severity=item.get("severity", "medium"),
+            )
+            for item in contradictions
+        ]
+        style_score = _clamp01(decision.get("style_score", 0.0))
+        max_severity = max((_severity_value(item.get("severity", "low")) for item in contradictions), default=0)
+        passed = style_score >= self.threshold and max_severity < _severity_value("high")
+        metadata = self._base_metadata(request, operation=self.name)
+        metadata.update(
+            {
+                "target_text": target["text"],
+                "target_sentence": target.get("target_sentence_metadata"),
+                "style_score": style_score,
+                "style_vector": decision.get("style_vector") or {"dimensions": style_vector_for_text(target["text"])},
+                "nearest_styles": decision.get("nearest_styles") or self.style_db.nearest(style_vector_for_text(target["text"])),
+                "contradictions": contradictions,
+                "fit_backend": str(decision.get("backend") or "local_heuristic_fit"),
+            }
+        )
+        return ToolResponse(
+            self.name,
+            passed=passed,
+            issues=issues,
+            metrics={"style_score": style_score, "contradiction_count": len(contradictions), "max_severity": max_severity},
+            metadata=metadata,
+        )
+
+    def _call_fitting_backend(self, payload: Mapping[str, Any], profile: StyleProfile) -> Dict[str, Any]:
+        if self.fitting_backend is not None:
+            return dict(self.fitting_backend(payload) or {})
+        text = str(payload.get("text") or "")
+        vector = style_vector_for_text(text)
+        return {
+            "style_score": _style_score(text, profile),
+            "style_vector": {"dimensions": vector},
+            "nearest_styles": self.style_db.nearest(vector),
+            "contradictions": _contradictions(text, profile),
+            "backend": "local_heuristic_fit",
+        }
+
+
+class StyleCandidateRewriteTool(StyleTool):
+    name = "style_candidate_rewrite"
+    description = (
+        "Clean-input API-fitted style rewrite for one target sentence. text must be the complete ci body, "
+        "cipai must be set, and metadata may contain only target_style and target_sentence. The tool derives "
+        "prosody/rule windows internally and validates candidate sentences after patching them into full text."
+    )
+    usage_stage = "draft_operator"
+    tags = ("style", "rewrite", "candidate", "api_fitted_language_tool", "clean_input")
+    schema_version = "style_candidate_rewrite.v1"
+
+    def __init__(
+        self,
+        style_db: Optional[StyleDatabase] = None,
+        schema_version: Optional[str] = None,
+        rule_tool: Optional[Tool] = None,
+        judou_tool: Optional[Tool] = None,
+        prosody_tool: Optional[Tool] = None,
+        rhyme_repeat_tool: Optional[Tool] = None,
+        fitting_backend: Optional[Callable[[Mapping[str, Any]], Mapping[str, Any]]] = None,
+        max_candidates: int = 3,
+    ):
+        super().__init__(style_db=style_db, schema_version=schema_version)
+        self.rule_tool = rule_tool
+        self.judou_tool = judou_tool
+        self.prosody_tool = prosody_tool
+        self.rhyme_repeat_tool = rhyme_repeat_tool
+        self.fitting_backend = fitting_backend
+        self.max_candidates = max_candidates
+
+    def input_schema(self) -> Dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "Complete ci body text. Do not send a fragment as text.",
+                },
+                "cipai": {"type": "string", "description": "Cipai name required for internal rule-window extraction."},
+                "metadata": {
+                    "type": "object",
+                    "properties": {
+                        "target_style": {"type": "string", "description": "Target style label or style_id."},
+                        "target_sentence": {"type": "string", "description": "The exact sentence to rewrite."},
+                    },
+                    "required": ["target_style", "target_sentence"],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["text", "cipai", "metadata"],
+        }
+
+    def run(self, request: ToolRequest) -> ToolResponse:
+        illegal = _illegal_style_metadata(request.metadata, _STYLE_CANDIDATE_ALLOWED_METADATA_KEYS)
+        if illegal:
+            return _illegal_style_response(self.name, illegal)
+        if not request.cipai:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=[{"type": "missing_cipai", "message": "cipai is required for internal rule-window extraction."}],
+                metrics={},
+                metadata={},
+            )
+        target_style = _target_style(request.metadata)
+        if not target_style:
+            return self._missing(request, "missing_target_style", "style_candidate_rewrite requires metadata.target_style.")
+        target_sentence = str(request.metadata.get("target_sentence") or "").strip()
+        if not target_sentence:
+            return self._missing(request, "missing_target_sentence", "style_candidate_rewrite requires metadata.target_sentence.")
+        if not self.rule_tool:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=[{"type": "rule_backend_required", "message": "A local rule backend is required before style rewrite can run."}],
+                metrics={},
+                metadata={},
+            )
+        target = _resolve_style_text(request, self.rule_tool, require_target_sentence=True)
+        if target["issue"]:
+            return ToolResponse(self.name, passed=False, issues=[target["issue"]], metrics={}, metadata={})
+        segment = target["segment"]
+        profile = self.style_db.get(target_style)
+        payload = {
+            "task": "style_candidate_rewrite",
+            "target_style": target_style,
+            "full_text": request.text,
+            "cipai": request.cipai,
+            "target_sentence": target["text"],
+            "target_sentence_index_1based": segment.sentence_index,
+            "local_context": target.get("local_context"),
+            "rule_window": target.get("rule_window"),
+            "style_profile": _profile_payload(profile),
+            "output_schema": {"candidates": [{"sentence": "string", "risk": "low|medium|high"}]},
+        }
+        fit_response = self._call_fitting_backend(payload, profile)
+        raw_candidates = _style_candidate_sentences(fit_response.get("candidates"), self.max_candidates)
+        validated = [self._validate_candidate(request, segment, candidate, profile) for candidate in raw_candidates]
+        passed_candidates = [candidate for candidate in validated if candidate["validation"]["passed"]]
+        issues: List[Dict[str, Any]] = []
+        passed = bool(passed_candidates)
+        if not passed:
+            issues.append(
+                {
+                    "type": "candidate_validation_failed",
+                    "message": "Style rewrite candidates did not pass local character-count, style, judou, prosody, and rhyme validation.",
+                }
+            )
+        metadata = self._base_metadata(request, operation=self.name)
+        metadata.update(
+            {
+                "target_sentence": _target_sentence_metadata(segment),
+                "api_decision": {
+                    "action": str(fit_response.get("action") or "rewrite"),
+                    "reason_code": str(fit_response.get("reason_code") or ""),
+                    "backend": str(fit_response.get("backend") or "local_heuristic_fit"),
+                },
+                "validated_candidates": passed_candidates,
+                "rejected_candidates": [candidate for candidate in validated if not candidate["validation"]["passed"]],
+                "best_candidate": passed_candidates[0] if passed_candidates else None,
+            }
+        )
+        return ToolResponse(
+            self.name,
+            passed=passed,
+            issues=issues,
+            metrics={
+                "candidate_count": len(raw_candidates),
+                "validated_candidate_count": len(passed_candidates),
+            },
+            metadata=metadata,
+        )
+
+    def _call_fitting_backend(self, payload: Mapping[str, Any], profile: StyleProfile) -> Dict[str, Any]:
+        if self.fitting_backend is not None:
+            return dict(self.fitting_backend(payload) or {})
+        char_count = _optional_int((payload.get("rule_window") or {}).get("sentence_char_count"))
+        candidates = _rewrite_candidates(
+            str(payload.get("target_sentence") or ""),
+            "target_sentence",
+            profile,
+            {"char_count": char_count},
+        )
+        return {
+            "action": "rewrite",
+            "reason_code": "local_style_candidate",
+            "backend": "local_heuristic_fit",
+            "candidates": [
+                {"sentence": item["text"], "risk": "medium"} for item in candidates[: self.max_candidates]
+            ],
+        }
+
+    def _validate_candidate(
+        self,
+        request: ToolRequest,
+        segment: SentenceSegment,
+        candidate: Mapping[str, Any],
+        profile: StyleProfile,
+    ) -> Dict[str, Any]:
+        sentence = str(candidate.get("sentence") or "").strip()
+        patched_text = request.text[: segment.start] + sentence + request.text[segment.end :]
+        expected_count = segment.cjk_end_1based - segment.cjk_start_1based + 1
+        char_count_passed = count_cjk(sentence) == expected_count
+        style_score = _style_score(sentence, profile)
+        contradictions = _contradictions(sentence, profile)
+        style_passed = style_score >= 0.45 and not any(item["severity"] == "high" for item in contradictions)
+        semantic_score = _semantic_preservation(segment.text, sentence)
+        judou = _optional_tool_response(self.judou_tool, request, patched_text)
+        prosody = _optional_tool_response(self.prosody_tool, request, patched_text)
+        rhyme_repeat = _optional_tool_response(self.rhyme_repeat_tool, request, patched_text)
+        passed = (
+            bool(sentence)
+            and char_count_passed
+            and style_passed
+            and _optional_passed(judou)
+            and _optional_passed(prosody)
+            and _optional_passed(rhyme_repeat)
+        )
+        return {
+            "sentence": sentence,
+            "risk": candidate.get("risk"),
+            "patched_text": patched_text,
+            "style_score": style_score,
+            "semantic_preservation": semantic_score,
+            "validation": {
+                "passed": passed,
+                "sentence_char_count_passed": char_count_passed,
+                "expected_sentence_char_count": expected_count,
+                "actual_sentence_char_count": count_cjk(sentence),
+                "style_passed": style_passed,
+                "style_contradiction_count": len(contradictions),
+                "check_judou": _response_passed(judou),
+                "check_prosody": _response_passed(prosody),
+                "check_rhyme_repeat": _response_passed(rhyme_repeat),
+            },
+        }
+
+
+def build_style_tools(
+    config_path: Optional[str] = None,
+    rule_tool: Optional[Tool] = None,
+    judou_tool: Optional[Tool] = None,
+    prosody_tool: Optional[Tool] = None,
+    rhyme_repeat_tool: Optional[Tool] = None,
+) -> List[Tool]:
     settings = _load_style_config(config_path)
     style_db = StyleDatabase.from_path(settings.get("style_db_path"))
     tool_settings = dict(settings.get("tools") or {})
     return [
+        StyleFitTool(style_db, _schema_version(tool_settings, "style_fit"), rule_tool=rule_tool),
+        StyleCandidateRewriteTool(
+            style_db,
+            _schema_version(tool_settings, "style_candidate_rewrite"),
+            rule_tool=rule_tool,
+            judou_tool=judou_tool,
+            prosody_tool=prosody_tool,
+            rhyme_repeat_tool=rhyme_repeat_tool,
+        ),
         StyleVectorizeTool(style_db, _schema_version(tool_settings, "style_vectorize")),
         StyleRewriteTool(style_db, _schema_version(tool_settings, "style_rewrite")),
         ImageryMapTool(style_db, _schema_version(tool_settings, "imagery_map")),
         SyntaxMapTool(style_db, _schema_version(tool_settings, "syntax_map")),
         StyleContradictionScanTool(style_db, _schema_version(tool_settings, "style_contradiction_scan")),
     ]
+
+
+def _illegal_style_metadata(metadata: Mapping[str, Any], allowed_keys: set) -> List[str]:
+    return sorted(key for key in metadata if key not in allowed_keys)
+
+
+def _illegal_style_response(tool_name: str, illegal_keys: Sequence[str]) -> ToolResponse:
+    return ToolResponse(
+        tool_name,
+        passed=False,
+        issues=[
+            {
+                "type": "illegal_external_constraint",
+                "message": "Clean style tools only accept their declared metadata fields from callers.",
+                "illegal_keys": list(illegal_keys),
+            }
+        ],
+        metrics={},
+        metadata={},
+    )
+
+
+def _resolve_style_text(
+    request: ToolRequest,
+    rule_tool: Optional[Tool],
+    require_target_sentence: bool = False,
+) -> Dict[str, Any]:
+    target_sentence = str(request.metadata.get("target_sentence") or "").strip()
+    if require_target_sentence and not target_sentence:
+        return {
+            "text": "",
+            "issue": {"type": "missing_target_sentence", "message": "metadata.target_sentence is required."},
+        }
+    if not target_sentence:
+        return {
+            "text": request.text,
+            "full_text": request.text,
+            "target_sentence": None,
+            "target_sentence_metadata": None,
+            "target_sentence_index_1based": None,
+            "local_context": None,
+            "rule_window": None,
+            "segment": None,
+            "issue": None,
+        }
+    rule_summary, rule_issue = _load_style_rule_summary(rule_tool, request)
+    if rule_issue:
+        return {"text": "", "issue": rule_issue}
+    chars = cjk_chars(request.text)
+    sentence_counts = list(rule_summary.get("sentence_char_counts") or []) if rule_summary else []
+    if sentence_counts and sum(int(item) for item in sentence_counts) <= len(chars):
+        segments = _segments_from_rule_counts(request.text, chars, sentence_counts)
+    else:
+        segments = _segments_from_punctuation(request.text, chars)
+    target = _resolve_target_sentence(segments, target_sentence)
+    if target["issue"]:
+        return {"text": "", "issue": target["issue"]}
+    segment = target["segment"]
+    return {
+        "text": segment.text,
+        "full_text": request.text,
+        "target_sentence": segment.text,
+        "target_sentence_metadata": _target_sentence_metadata(segment),
+        "target_sentence_index_1based": segment.sentence_index,
+        "local_context": _local_context(segments, segment),
+        "rule_window": _sentence_rule_window(segment, rule_summary or {}),
+        "segment": segment,
+        "issue": None,
+    }
+
+
+def _load_style_rule_summary(rule_tool: Optional[Tool], request: ToolRequest) -> tuple:
+    if not rule_tool:
+        return None, {
+            "type": "rule_backend_required",
+            "message": "A local rule backend is required when target_sentence is supplied.",
+        }
+    cipai = request.cipai or request.metadata.get("cipai")
+    if not cipai:
+        return None, {
+            "type": "missing_cipai_for_rule_window",
+            "message": "cipai is required when target_sentence is supplied.",
+        }
+    try:
+        response = rule_tool.run(ToolRequest(rule_tool.name, str(cipai), cipai=str(cipai)))
+    except Exception as exc:  # pragma: no cover - defensive around optional adapters
+        return None, {"type": "rule_backend_error", "message": str(exc)}
+    if not response.passed:
+        return None, response.issues[0] if response.issues else {"type": "rule_lookup_failed", "message": "Rule lookup failed."}
+    rule = response.metadata.get("rule")
+    if not isinstance(rule, Mapping):
+        return None, {"type": "rule_lookup_failed", "message": "Rule lookup returned no rule metadata."}
+    return dict(rule), None
+
+
+def _profile_payload(profile: StyleProfile) -> Dict[str, Any]:
+    return {
+        "style_id": profile.style_id,
+        "label": profile.label,
+        "imagery": list(profile.imagery),
+        "syntax_patterns": list(profile.syntax_patterns),
+        "avoid_units": list(profile.avoid_units),
+    }
+
+
+def _normalized_contradictions(raw: Any, target: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    text_offset = 0
+    segment = target.get("segment")
+    if isinstance(segment, SentenceSegment):
+        text_offset = segment.start
+    normalized = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        span = item.get("span") if isinstance(item.get("span"), Mapping) else None
+        if not span:
+            continue
+        start = int(span.get("start") or 0) + text_offset
+        end = int(span.get("end") or start) + text_offset
+        line, column = line_column_at(str(target.get("full_text") or ""), start)
+        normalized.append(
+            {
+                "type": str(item.get("type") or "style"),
+                "span": {
+                    "start": start,
+                    "end": end,
+                    "line": line if line is not None else span.get("line"),
+                    "column": column if column is not None else span.get("column"),
+                    "text": span.get("text"),
+                },
+                "evidence": str(item.get("evidence") or ""),
+                "severity": str(item.get("severity") or "medium"),
+                "suggested_operation": str(item.get("suggested_operation") or "style_candidate_rewrite"),
+            }
+        )
+    return normalized
+
+
+def _style_candidate_sentences(raw_candidates: Any, max_candidates: int) -> List[Dict[str, Any]]:
+    if not isinstance(raw_candidates, list):
+        return []
+    candidates: List[Dict[str, Any]] = []
+    for raw in raw_candidates[:max_candidates]:
+        if isinstance(raw, str):
+            sentence = raw.strip()
+            risk = None
+        elif isinstance(raw, Mapping):
+            sentence = str(raw.get("sentence") or raw.get("text") or "").strip()
+            risk = raw.get("risk")
+        else:
+            continue
+        if sentence:
+            candidates.append({"sentence": sentence, "risk": risk})
+    return candidates
+
+
+def _optional_tool_response(tool: Optional[Tool], request: ToolRequest, text: str) -> Optional[ToolResponse]:
+    if not tool:
+        return None
+    try:
+        return tool.run(ToolRequest(tool.name, text, cipai=request.cipai))
+    except Exception:  # pragma: no cover - defensive around optional adapters
+        return ToolResponse(tool.name, passed=False, issues=[{"type": "validation_backend_error"}])
+
+
+def _optional_passed(response: Optional[ToolResponse]) -> bool:
+    return response is None or response.passed
+
+
+def _response_passed(response: Optional[ToolResponse]) -> Optional[bool]:
+    return None if response is None else response.passed
 
 
 def style_vector_for_text(text: str) -> Dict[str, float]:

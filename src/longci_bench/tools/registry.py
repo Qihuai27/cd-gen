@@ -9,6 +9,7 @@ from ..schemas import ToolRequest, ToolResponse
 from .base import Tool
 from .configured import apply_toolset_config
 from .external import external_http_tool_from_config
+from .examples import RemoteExampleLookupTool
 from .fangcun import (
     FangcunAllusionSearchTool,
     FangcunBaseProsodyTool,
@@ -157,6 +158,7 @@ def build_default_registry(
         registry.register(FangcunRuleLookupTool(fangcun_client, default_genre=effective_genre))
         registry.register(FangcunPhraseSuggestTool(fangcun_client))
         registry.register(FangcunAllusionSearchTool(fangcun_client))
+        registry.register(RemoteExampleLookupTool(default_genre=effective_genre))
         registry.register(
             RepeatRepairTool(
                 repetition_tool=registry.get("repetition"),
@@ -181,6 +183,14 @@ def build_default_registry(
                 rhyme_repeat_tool=registry.get("check_rhyme_repeat"),
             )
         )
+        for style_tool in build_style_tools(
+            style_tool_config_path,
+            rule_tool=registry.get("get_rule"),
+            judou_tool=registry.get("check_judou"),
+            prosody_tool=registry.get("check_prosody"),
+            rhyme_repeat_tool=registry.get("check_rhyme_repeat"),
+        ):
+            registry.register(style_tool)
     if toolset_config_path:
         registry = apply_toolset_config(registry, toolset_config_path)
     return registry

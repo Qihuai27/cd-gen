@@ -101,8 +101,8 @@ PYTHONPATH=src python3 -m longci_bench.cli tool prosody \
 
 When `--poetics-data-dir` is provided, the registry also exposes grouped tools:
 
-- Base tools: `get_rule`, `check_judou`, `check_prosody`.
-- Extra tools: `prosody`, `rule_lookup`.
+- Base tools: `get_rule`, `check_judou`, `check_prosody`, `check_rhyme_repeat`.
+- Extra tools: `prosody`, `rule_lookup`, `example_lookup`.
 - Lexical tools: `char_lookup`, `rhyme_lookup`, `rhyme_list`, `phrase_suggest`, `allusion_search`.
 - Post-check tools: `repetition`, `imagery`.
 
@@ -158,7 +158,7 @@ toolset. Tool selection and model-facing descriptions are editable in JSON:
 ```bash
 PYTHONPATH=src python3 -m longci_bench.cli tool-schema \
   --poetics-data-dir data/fangcun/config \
-  --toolset-config configs/toolset.zero_shot.example.json
+  --toolset-config configs/zero_shot/toolsets/base.json
 ```
 
 Run an OpenAI-compatible API:
@@ -170,7 +170,7 @@ cp configs/model.writing.openai_compatible.example.json configs/model.writing.op
 longci-bench generate \
   --model-config configs/model.writing.openai_compatible.local.json \
   --poetics-data-dir data/fangcun/config \
-  --toolset-config configs/zero_shot/toolsets/base.strict_judou_then_meter.json \
+  --toolset-config configs/zero_shot/toolsets/base.json \
   --cipai 卜算子 \
   --prompt "以驿外梅花为意，作《卜算子》一阕。"
 ```
@@ -185,11 +185,20 @@ Writing and tool-fitting API settings are intentionally separate. Use
 `generate-suite`; use `configs/model.tool_fitting.openai_compatible.local.json`
 for style-tool fitting and API-backed evaluation metrics.
 
-The MVP zero-shot path exposes three lightweight local-poetics base tools:
+The MVP zero-shot base path exposes four lightweight local-poetics tools:
 
 - `get_rule`: gets cipai structure; its `text` must be only the cipai/rule name.
 - `check_judou`: checks body-only character count and sentence/caesura breaks.
 - `check_prosody`: checks body-only tones and rhymes after judou passes.
+- `check_rhyme_repeat`: checks that final rhyme-foot characters are not repeated.
+
+`free_tool_calling` also exposes `example_lookup`, a network reference tool for
+remote rule-name search and example ci lookup. It is deliberately kept out of
+the base toolset.
+
+Each of the four zero-shot protocols has a matching `_few_shot` template and
+toolset variant. These variants add `example_lookup` before drafting while
+keeping the same final validation gates.
 
 Run one prompt across all configured zero-shot templates:
 

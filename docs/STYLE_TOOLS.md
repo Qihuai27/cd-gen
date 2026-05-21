@@ -19,6 +19,45 @@ prompt channel for the generation model. The generation model sees only the
 tool schema and the structured `ToolResponse`; it never sees the hidden fitting
 prompt used to call the API backend.
 
+## Clean Style Entries
+
+The preferred model-facing API-fitted entries are:
+
+```text
+style_fit
+style_candidate_rewrite
+```
+
+They follow the same clean-input rule as the repeat-repair tools. The caller
+does not provide style vectors, contradiction spans, prosody constraints, rule
+windows, or candidates.
+
+`style_fit` accepts full text plus `metadata.target_style`, and may also accept
+`metadata.target_sentence` when judging one sentence inside the full text. If a
+target sentence is supplied, the tool locates it through the local rule-derived
+sentence segmentation and sends the fitted backend only the internally built
+minimal context.
+
+`style_candidate_rewrite` accepts only the complete ci body in `text`, `cipai`,
+`metadata.target_style`, and `metadata.target_sentence`. It derives the target
+sentence index, neighboring sentences, character count, tone slots, rhyme slots,
+and target style profile internally. The fitted backend returns candidate
+sentences only. The tool patches each candidate back into the full text and then
+validates local character count, style score/contradictions, `check_judou`,
+`check_prosody`, and `check_rhyme_repeat` before returning
+`metadata.validated_candidates`.
+
+The older operation tools remain available as compatibility and internal
+operation surfaces:
+
+```text
+style_vectorize
+style_rewrite
+imagery_map
+syntax_map
+style_contradiction_scan
+```
+
 ## API-Fitted Language Tool
 
 The common implementation shape is `ApiFittedLanguageTool`:
@@ -57,6 +96,8 @@ The first style tools belong to `style_tool`. They are not base tools.
 
 ```text
 style_tool
+  style_fit                   clean-input style judge
+  style_candidate_rewrite     clean-input sentence rewrite
   style_vectorize             analysis/statistics
   style_rewrite               generation operator
   imagery_map                 generation operator
@@ -419,6 +460,8 @@ Example path: `configs/style_tools.api.example.json`.
   "strict_json": true,
   "fallback_on_error": false,
   "tools": {
+    "style_fit": {"schema_version": "style_fit.v1"},
+    "style_candidate_rewrite": {"schema_version": "style_candidate_rewrite.v1"},
     "style_vectorize": {"schema_version": "style_vectorize.v1"},
     "style_rewrite": {"schema_version": "style_rewrite.v1"},
     "imagery_map": {"schema_version": "imagery_map.v1"},
@@ -448,7 +491,8 @@ PYTHONPATH=src python3 -m longci_bench.cli tool style_vectorize \
 
 ## Acceptance Criteria
 
-- `tool-contract` exports all five tools with `tool_group = "style_tool"`.
+- `tool-contract` exports clean and compatibility tools with
+  `tool_group = "style_tool"`.
 - Every tool returns JSON-compatible `ToolResponse`.
 - API non-JSON, missing fields, and empty required candidate lists become
   explicit `issues`.

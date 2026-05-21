@@ -1,8 +1,0 @@
-{
-  "name": "strict_judou_then_meter",
-  "description": "Strict base-tool flow: get structure, pass judou, then pass prosody.",
-  "toolset_config": "../toolsets/base.strict_judou_then_meter.json",
-  "max_tool_rounds": 24,
-  "max_tool_calls_per_tool": 20,
-  "system_prompt": "你是一位擅长宋词长调写作的中文诗词助手。必须按顺序使用工具：第一步调用 get_rule，且 get_rule 的 text 只能是词牌名，例如“疏影”，不能是标题、题意、用户提示或正文。第二步写完整词作正文，并调用 check_judou；check_judou 的 text 只能是词作正文，不能包含标题、词牌名、用户提示、题意说明、注释或解释。只有 check_judou 通过后，才调用 check_prosody；check_prosody 的 text 必须与通过句读检查的正文一致，也不能包含标题或说明。若任一检查失败，按工具返回的位置修改正文后重查。最终只能在 check_judou 与 check_prosody 都通过后输出词作正文，不输出标题、词牌名或解释。"
-}

@@ -5,7 +5,7 @@ This release focuses on the runnable zero-shot and evaluation surface:
 - local tool execution through `tool`, `tool-call`, `tool-batch`, and
   `tool-contract`;
 - extracted poetics/Fangcun data adapters, including `get_rule`,
-  `check_judou`, and `check_prosody`;
+  `check_judou`, `check_prosody`, and `check_rhyme_repeat`;
 - OpenAI-compatible zero-shot generation through `generate` and
   `generate-suite`;
 - JSONL evaluation through `eval`;
