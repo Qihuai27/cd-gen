@@ -10,15 +10,18 @@ from __future__ import annotations
 import hashlib
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, DefaultDict, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, DefaultDict, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..schemas import ToolRequest, ToolResponse
-from ..text import CharInfo, cjk_chars, count_cjk, span_from_char_window
+from ..text import CharInfo, cjk_chars, count_cjk, normalized_cjk, span_from_char_window
 from .base import Tool
 from .repetition import RepetitionTool
 
 
 REPEAT_REPAIR_TOOL_NAME = "repeat_repair"
+SINGLE_CHAR_REPEAT_REPAIR_TOOL_NAME = "single_char_repeat_repair"
+SUBSTRING_REPEAT_REPAIR_TOOL_NAME = "substring_repeat_repair"
+_REPEAT_FIT_ALLOWED_METADATA_KEYS = {"target_sentence"}
 
 
 @dataclass(frozen=True)
@@ -464,6 +467,627 @@ class RepeatRepairTool(Tool):
         for repetition in repetitions:
             repeated_units += int(repetition["ngram_size"]) * max(0, int(repetition["occurrence_count"]) - 1)
         return repeated_units / total_chars
+
+
+class _RepeatFittedRepairTool(Tool):
+    """Strict repeat-repair entrypoint for API-fitted candidate generation.
+
+    The public input stays intentionally small: complete text, cipai, and the
+    target sentence. This tool derives rule windows and repeat context itself
+    before calling the fitting backend, then validates returned candidates with
+    local rule tools.
+    """
+
+    tool_group = "repair_tool"
+    usage_stage = "repair"
+    model_exposure = "extra"
+    tags = ("repetition", "repair", "api_fitted_language_tool", "clean_input")
+    repeat_kind = "repeat"
+    min_ngram_size = 1
+    max_ngram_size = 6
+
+    def __init__(
+        self,
+        rule_tool: Optional[Tool] = None,
+        judou_tool: Optional[Tool] = None,
+        prosody_tool: Optional[Tool] = None,
+        rhyme_repeat_tool: Optional[Tool] = None,
+        fitting_backend: Optional[Callable[[Mapping[str, Any]], Mapping[str, Any]]] = None,
+        max_candidates: int = 3,
+    ):
+        self.rule_tool = rule_tool
+        self.judou_tool = judou_tool
+        self.prosody_tool = prosody_tool
+        self.rhyme_repeat_tool = rhyme_repeat_tool
+        self.fitting_backend = fitting_backend
+        self.max_candidates = max_candidates
+        self._rule_loader = RepeatRepairTool(rule_tool=rule_tool)
+
+    def input_schema(self) -> Dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "Complete ci body text. Do not send a fragment as text.",
+                },
+                "cipai": {
+                    "type": "string",
+                    "description": "Cipai name. Required so the tool can derive the rule window internally.",
+                },
+                "metadata": {
+                    "type": "object",
+                    "properties": {
+                        "target_sentence": {
+                            "type": "string",
+                            "description": "The exact sentence to consider for repair. Do not include tone pattern, rhyme, char count, rule window, or other constraints.",
+                        }
+                    },
+                    "required": ["target_sentence"],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["text", "cipai", "metadata"],
+        }
+
+    def output_schema(self) -> Dict[str, Any]:
+        schema = super().output_schema()
+        schema["properties"]["metadata"]["description"] = (
+            "Includes clean-input target resolution, derived repeat targets, API decision, "
+            "validated candidate sentences, and local validation results."
+        )
+        return schema
+
+    def run(self, request: ToolRequest) -> ToolResponse:
+        illegal_keys = sorted(key for key in request.metadata if key not in _REPEAT_FIT_ALLOWED_METADATA_KEYS)
+        if illegal_keys:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=[
+                    {
+                        "type": "illegal_external_constraint",
+                        "message": "Repeat fitting tools only accept metadata.target_sentence from callers.",
+                        "illegal_keys": illegal_keys,
+                    }
+                ],
+                metrics={},
+                metadata={"allowed_metadata_keys": sorted(_REPEAT_FIT_ALLOWED_METADATA_KEYS)},
+            )
+        if not request.cipai:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=[
+                    {
+                        "type": "missing_cipai",
+                        "message": "A cipai is required so the tool can derive prosody constraints internally.",
+                    }
+                ],
+                metrics={},
+                metadata={},
+            )
+        target_sentence = str(request.metadata.get("target_sentence") or "").strip()
+        if not target_sentence:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=[{"type": "missing_target_sentence", "message": "metadata.target_sentence is required."}],
+                metrics={},
+                metadata={},
+            )
+
+        rule_summary, rule_issues = self._rule_loader._load_rule_summary(request)
+        if rule_issues or not rule_summary:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=rule_issues
+                or [
+                    {
+                        "type": "rule_backend_required",
+                        "message": "A local rule backend is required before API-fitted repeat repair can run.",
+                    }
+                ],
+                metrics={},
+                metadata={},
+            )
+
+        chars = cjk_chars(request.text)
+        segments = self._rule_loader._sentence_segments(request.text, chars, rule_summary)
+        target_resolution = _resolve_target_sentence(segments, target_sentence)
+        if target_resolution["issue"]:
+            return ToolResponse(
+                self.name,
+                passed=False,
+                issues=[target_resolution["issue"]],
+                metrics={},
+                metadata={
+                    "target_sentence": target_sentence,
+                    "candidate_sentences": [
+                        {"sentence_index_1based": segment.sentence_index, "text": segment.text}
+                        for segment in segments
+                    ],
+                },
+            )
+        target_segment = target_resolution["segment"]
+        repeat_targets, repetitions = self._select_repeat_targets(chars, segments, target_segment, rule_summary)
+        fit_payload = {
+            "task": f"{self.repeat_kind}_repeat_decision_and_rewrite",
+            "repeat_kind": self.repeat_kind,
+            "full_text": request.text,
+            "cipai": request.cipai,
+            "target_sentence": target_segment.text,
+            "target_sentence_index_1based": target_segment.sentence_index,
+            "local_context": _local_context(segments, target_segment),
+            "repeat_targets": repeat_targets,
+            "rule_window": _sentence_rule_window(target_segment, rule_summary),
+            "output_schema": {
+                "action": "allow|repair",
+                "reason_code": "string",
+                "candidates": [{"sentence": "string", "risk": "low|medium|high"}],
+            },
+        }
+
+        if not repeat_targets:
+            return ToolResponse(
+                self.name,
+                passed=True,
+                issues=[],
+                metrics={"repeat_target_count": 0, "validated_candidate_count": 0},
+                metadata={
+                    "repeat_kind": self.repeat_kind,
+                    "target_sentence": _target_sentence_metadata(target_segment),
+                    "repeat_targets": [],
+                    "api_decision": {"action": "allow", "reason_code": "no_repeat_target"},
+                    "validated_candidates": [],
+                    "best_candidate": None,
+                },
+            )
+
+        api_decision = self._call_fitting_backend(fit_payload)
+        action = str(api_decision.get("action") or "repair")
+        raw_candidates = _candidate_sentences(api_decision.get("candidates"), self.max_candidates)
+        validated_candidates = [
+            self._validate_candidate_sentence(request, target_segment, candidate, rule_summary)
+            for candidate in raw_candidates
+        ]
+        passed_candidates = [candidate for candidate in validated_candidates if candidate["validation"]["passed"]]
+
+        issues: List[Dict[str, Any]] = []
+        passed = True
+        if action == "repair" and not passed_candidates:
+            passed = False
+            issues.append(
+                {
+                    "type": "candidate_validation_failed",
+                    "message": "API candidates did not pass local judou/prosody/rhyme/repetition validation.",
+                }
+            )
+
+        return ToolResponse(
+            self.name,
+            passed=passed,
+            issues=issues,
+            metrics={
+                "repeat_target_count": len(repeat_targets),
+                "candidate_count": len(raw_candidates),
+                "validated_candidate_count": len(passed_candidates),
+            },
+            metadata={
+                "repeat_kind": self.repeat_kind,
+                "target_sentence": _target_sentence_metadata(target_segment),
+                "repeat_targets": repeat_targets,
+                "repetitions": repetitions,
+                "api_decision": {
+                    "action": action,
+                    "reason_code": str(api_decision.get("reason_code") or ""),
+                    "backend": str(api_decision.get("backend") or "local_deterministic_fit"),
+                },
+                "validated_candidates": passed_candidates,
+                "rejected_candidates": [
+                    candidate for candidate in validated_candidates if not candidate["validation"]["passed"]
+                ],
+                "best_candidate": passed_candidates[0] if passed_candidates else None,
+            },
+        )
+
+    def _select_repeat_targets(
+        self,
+        chars: Sequence[CharInfo],
+        segments: Sequence[SentenceSegment],
+        target_segment: SentenceSegment,
+        rule_summary: Mapping[str, Any],
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        raise NotImplementedError
+
+    def _call_fitting_backend(self, payload: Mapping[str, Any]) -> Dict[str, Any]:
+        if self.fitting_backend is not None:
+            response = self.fitting_backend(payload)
+            return dict(response or {})
+        return _local_repeat_fit(payload, max_candidates=self.max_candidates)
+
+    def _validate_candidate_sentence(
+        self,
+        request: ToolRequest,
+        target_segment: SentenceSegment,
+        candidate: Mapping[str, Any],
+        rule_summary: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        sentence = str(candidate.get("sentence") or "").strip()
+        patched_text = request.text[: target_segment.start] + sentence + request.text[target_segment.end :]
+        expected_char_count = target_segment.cjk_end_1based - target_segment.cjk_start_1based + 1
+        char_count_passed = count_cjk(sentence) == expected_char_count
+        judou = self._optional_tool_response(self.judou_tool, request, patched_text)
+        prosody = self._optional_tool_response(self.prosody_tool, request, patched_text)
+        rhyme_repeat = self._optional_tool_response(self.rhyme_repeat_tool, request, patched_text)
+        repeat_target_resolved = self._repeat_target_resolved(patched_text, target_segment.sentence_index, sentence, rule_summary)
+        passed = (
+            bool(sentence)
+            and char_count_passed
+            and repeat_target_resolved
+            and _optional_passed(judou)
+            and _optional_passed(prosody)
+            and _optional_passed(rhyme_repeat)
+        )
+        return {
+            "sentence": sentence,
+            "risk": candidate.get("risk"),
+            "patched_text": patched_text,
+            "validation": {
+                "passed": passed,
+                "sentence_char_count_passed": char_count_passed,
+                "expected_sentence_char_count": expected_char_count,
+                "actual_sentence_char_count": count_cjk(sentence),
+                "repeat_target_resolved": repeat_target_resolved,
+                "check_judou": _response_passed(judou),
+                "check_prosody": _response_passed(prosody),
+                "check_rhyme_repeat": _response_passed(rhyme_repeat),
+            },
+        }
+
+    def _optional_tool_response(
+        self,
+        tool: Optional[Tool],
+        request: ToolRequest,
+        text: str,
+    ) -> Optional[ToolResponse]:
+        if not tool:
+            return None
+        try:
+            return tool.run(ToolRequest(tool.name, text, cipai=request.cipai))
+        except Exception:  # pragma: no cover - defensive around optional adapters
+            return ToolResponse(tool.name, passed=False, issues=[{"type": "validation_backend_error"}])
+
+    def _repeat_target_resolved(
+        self,
+        patched_text: str,
+        target_sentence_index: int,
+        candidate_sentence: str,
+        rule_summary: Mapping[str, Any],
+    ) -> bool:
+        chars = cjk_chars(patched_text)
+        segments = self._rule_loader._sentence_segments(patched_text, chars, rule_summary)
+        if target_sentence_index < 1 or target_sentence_index > len(segments):
+            return False
+        target_segment = segments[target_sentence_index - 1]
+        targets, _ = self._select_repeat_targets(chars, segments, target_segment, rule_summary)
+        return not targets
+
+
+class SingleCharRepeatRepairTool(_RepeatFittedRepairTool):
+    name = SINGLE_CHAR_REPEAT_REPAIR_TOOL_NAME
+    description = (
+        "Repair single-character repetition for one target sentence. Public input is only the full ci body, "
+        "cipai, and metadata.target_sentence; the tool derives all rule windows internally."
+    )
+    repeat_kind = "single_char"
+    min_ngram_size = 1
+    max_ngram_size = 1
+
+    def _select_repeat_targets(
+        self,
+        chars: Sequence[CharInfo],
+        segments: Sequence[SentenceSegment],
+        target_segment: SentenceSegment,
+        rule_summary: Mapping[str, Any],
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        substring_groups = _longest_substring_repetitions(chars, segments, max_ngram_size=6)
+        covered_positions = _covered_char_positions(substring_groups)
+        seen: DefaultDict[str, List[int]] = defaultdict(list)
+        for index, info in enumerate(chars):
+            if index not in covered_positions:
+                seen[info.char].append(index)
+        groups = [(char, starts) for char, starts in seen.items() if len(starts) >= 2]
+        groups.sort(key=lambda item: (len(item[1]), item[0]), reverse=True)
+        repetitions = [
+            self._rule_loader._build_repetition(index, char, starts, chars, segments, 1)
+            for index, (char, starts) in enumerate(groups, start=1)
+        ]
+        targets = _targets_for_segment(repetitions, segments, target_segment, self.repeat_kind, rule_summary)
+        for target in targets:
+            target["covered_by_substring_repeat"] = False
+        return targets, repetitions
+
+
+class SubstringRepeatRepairTool(_RepeatFittedRepairTool):
+    name = SUBSTRING_REPEAT_REPAIR_TOOL_NAME
+    description = (
+        "Repair repeated CJK substrings of length 2 or more for one target sentence. Public input is only "
+        "the full ci body, cipai, and metadata.target_sentence; single-character repetition is excluded."
+    )
+    repeat_kind = "substring"
+    min_ngram_size = 2
+    max_ngram_size = 6
+
+    def _select_repeat_targets(
+        self,
+        chars: Sequence[CharInfo],
+        segments: Sequence[SentenceSegment],
+        target_segment: SentenceSegment,
+        rule_summary: Mapping[str, Any],
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        repetitions = _longest_substring_repetitions(chars, segments, max_ngram_size=self.max_ngram_size)
+        targets = _targets_for_segment(repetitions, segments, target_segment, self.repeat_kind, rule_summary)
+        return targets, repetitions
+
+
+def _resolve_target_sentence(segments: Sequence[SentenceSegment], target_sentence: str) -> Dict[str, Any]:
+    normalized_target = normalized_cjk(target_sentence)
+    if not normalized_target:
+        return {
+            "segment": None,
+            "issue": {
+                "type": "missing_target_sentence",
+                "message": "metadata.target_sentence must contain at least one CJK character.",
+            },
+        }
+    matches = [segment for segment in segments if normalized_cjk(segment.text) == normalized_target]
+    if not matches:
+        return {
+            "segment": None,
+            "issue": {
+                "type": "target_sentence_not_found",
+                "message": "The target sentence was not found as a rule-derived sentence in the full text.",
+                "expected": target_sentence,
+            },
+        }
+    if len(matches) > 1:
+        return {
+            "segment": None,
+            "issue": {
+                "type": "ambiguous_target_sentence",
+                "message": "The target sentence appears more than once; choose a unique sentence before repair.",
+                "actual": target_sentence,
+                "matches": [
+                    {"sentence_index_1based": segment.sentence_index, "text": segment.text}
+                    for segment in matches
+                ],
+            },
+        }
+    return {"segment": matches[0], "issue": None}
+
+
+def _longest_substring_repetitions(
+    chars: Sequence[CharInfo],
+    segments: Sequence[SentenceSegment],
+    max_ngram_size: int,
+) -> List[Dict[str, Any]]:
+    locator = RepeatRepairTool(max_repetitions=100)
+    raw_groups = locator._locate_repetitions(chars, 2, max_ngram_size, 2)
+    selected: List[Dict[str, Any]] = []
+    covered_ranges: List[Tuple[int, int]] = []
+    group_index = 1
+    for substring, starts in raw_groups:
+        ngram_size = len(substring)
+        ranges = [(start, start + ngram_size) for start in starts]
+        if ranges and all(any(start >= left and end <= right for left, right in covered_ranges) for start, end in ranges):
+            continue
+        repetition = locator._build_repetition(group_index, substring, starts, chars, segments, ngram_size)
+        selected.append(repetition)
+        covered_ranges.extend(ranges)
+        group_index += 1
+    return selected
+
+
+def _covered_char_positions(repetitions: Sequence[Mapping[str, Any]]) -> set:
+    covered = set()
+    for repetition in repetitions:
+        for occurrence in repetition.get("occurrences") or []:
+            start = _positive_int(occurrence.get("char_start_1based"), 0) - 1
+            end = _positive_int(occurrence.get("char_end_1based"), 0)
+            if start >= 0 and end >= start:
+                covered.update(range(start, end))
+    return covered
+
+
+def _targets_for_segment(
+    repetitions: Sequence[Mapping[str, Any]],
+    segments: Sequence[SentenceSegment],
+    target_segment: SentenceSegment,
+    repeat_kind: str,
+    rule_summary: Mapping[str, Any],
+) -> List[Dict[str, Any]]:
+    targets: List[Dict[str, Any]] = []
+    segment_map = {segment.sentence_index: segment for segment in segments}
+    for repetition in repetitions:
+        target_occurrences = [
+            occurrence
+            for occurrence in repetition.get("occurrences") or []
+            if occurrence.get("sentence_index") == target_segment.sentence_index
+        ]
+        if not target_occurrences:
+            continue
+        distances = _sentence_distances(repetition, target_segment.sentence_index)
+        target = {
+            "unit": repetition["substring"],
+            "repeat_kind": repeat_kind,
+            "ngram_size": repetition["ngram_size"],
+            "occurrence_count": repetition["occurrence_count"],
+            "occurrences": [
+                _api_occurrence(occurrence, repetition["ngram_size"], segment_map)
+                for occurrence in repetition.get("occurrences") or []
+            ],
+            "target_occurrences": [
+                _api_occurrence(occurrence, repetition["ngram_size"], segment_map)
+                for occurrence in target_occurrences
+            ],
+            "source_sentence_indices_1based": sorted(
+                {
+                    int(occurrence["sentence_index"])
+                    for occurrence in repetition.get("occurrences") or []
+                    if occurrence.get("sentence_index") is not None
+                }
+            ),
+            "min_sentence_distance": min(distances) if distances else 0,
+            "rule_window": _sentence_rule_window(target_segment, rule_summary),
+        }
+        targets.append(target)
+    return targets
+
+
+def _api_occurrence(
+    occurrence: Mapping[str, Any],
+    ngram_size: int,
+    segment_map: Mapping[int, SentenceSegment],
+) -> Dict[str, Any]:
+    char_start = _positive_int(occurrence.get("char_start_1based"), 0)
+    sentence_index = occurrence.get("sentence_index")
+    sentence_text = str(occurrence.get("sentence_text") or "")
+    sentence_start = _char_position_in_sentence(occurrence, ngram_size)
+    if isinstance(sentence_index, int) and sentence_index in segment_map:
+        sentence_start = char_start - segment_map[sentence_index].cjk_start_1based + 1
+    char_range = [sentence_start, sentence_start + ngram_size - 1]
+    return {
+        "occurrence_id": occurrence.get("occurrence_id"),
+        "sentence_index_1based": sentence_index,
+        "sentence_text": sentence_text,
+        "char_range_in_sentence_1based": char_range,
+        "global_char_range_1based": [char_start, char_start + ngram_size - 1],
+        "span": occurrence.get("span"),
+    }
+
+
+def _char_position_in_sentence(occurrence: Mapping[str, Any], ngram_size: int) -> int:
+    span = occurrence.get("span") if isinstance(occurrence.get("span"), Mapping) else {}
+    sentence_text = str(occurrence.get("sentence_text") or "")
+    text = str(span.get("text") or "")
+    if text and sentence_text:
+        index = sentence_text.find(text)
+        if index >= 0:
+            return count_cjk(sentence_text[:index]) + 1
+    return 1
+
+
+def _sentence_distances(repetition: Mapping[str, Any], target_sentence_index: int) -> List[int]:
+    target_count = sum(
+        1 for occurrence in repetition.get("occurrences") or [] if occurrence.get("sentence_index") == target_sentence_index
+    )
+    distances = [0] if target_count > 1 else []
+    for occurrence in repetition.get("occurrences") or []:
+        sentence_index = occurrence.get("sentence_index")
+        if isinstance(sentence_index, int) and sentence_index != target_sentence_index:
+            distances.append(abs(target_sentence_index - sentence_index))
+    return distances
+
+
+def _sentence_rule_window(segment: SentenceSegment, rule_summary: Mapping[str, Any]) -> Dict[str, Any]:
+    tone_pattern = list(rule_summary.get("tone_pattern") or [])
+    rhyme_positions = set(rule_summary.get("rhyme_positions_1based") or [])
+    caesura_positions = set(rule_summary.get("caesura_1based") or [])
+    start = segment.cjk_start_1based
+    end = segment.cjk_end_1based
+    return {
+        "sentence_index_1based": segment.sentence_index,
+        "sentence_text": segment.text,
+        "sentence_char_count": end - start + 1,
+        "sentence_char_range_1based": [start, end],
+        "tone_pattern": tone_pattern[start - 1 : end] if tone_pattern else [],
+        "is_rhyme_sentence": any(position in rhyme_positions for position in range(start, end + 1)),
+        "rhyme_positions_in_sentence_1based": [
+            position - start + 1 for position in sorted(rhyme_positions) if start <= position <= end
+        ],
+        "caesura_in_sentence_1based": [
+            position - start + 1 for position in sorted(caesura_positions) if start <= position <= end
+        ],
+    }
+
+
+def _local_context(segments: Sequence[SentenceSegment], target_segment: SentenceSegment) -> Dict[str, Any]:
+    index = target_segment.sentence_index - 1
+    prev_segment = segments[index - 1] if index - 1 >= 0 else None
+    next_segment = segments[index + 1] if index + 1 < len(segments) else None
+    return {
+        "prev_sentence": prev_segment.text if prev_segment else "",
+        "next_sentence": next_segment.text if next_segment else "",
+    }
+
+
+def _target_sentence_metadata(segment: SentenceSegment) -> Dict[str, Any]:
+    return {
+        "text": segment.text,
+        "sentence_index_1based": segment.sentence_index,
+        "span": {"start": segment.start, "end": segment.end, "text": segment.text},
+        "char_range_1based": [segment.cjk_start_1based, segment.cjk_end_1based],
+    }
+
+
+def _local_repeat_fit(payload: Mapping[str, Any], max_candidates: int) -> Dict[str, Any]:
+    targets = list(payload.get("repeat_targets") or [])
+    if not targets:
+        return {"action": "allow", "reason_code": "no_repeat_target", "candidates": [], "backend": "local_deterministic_fit"}
+    candidates: List[Dict[str, Any]] = []
+    target_sentence = str(payload.get("target_sentence") or "")
+    for target in targets:
+        unit = str(target.get("unit") or "")
+        for replacement in _replacement_pool(unit, "local_expression"):
+            if count_cjk(replacement) != count_cjk(unit) or replacement == unit:
+                continue
+            index = target_sentence.rfind(unit)
+            if index < 0:
+                continue
+            candidates.append(
+                {
+                    "sentence": target_sentence[:index] + replacement + target_sentence[index + len(unit) :],
+                    "risk": "medium",
+                }
+            )
+            if len(candidates) >= max_candidates:
+                break
+        if len(candidates) >= max_candidates:
+            break
+    return {
+        "action": "repair" if candidates else "allow",
+        "reason_code": "local_repeat_candidate",
+        "candidates": candidates,
+        "backend": "local_deterministic_fit",
+    }
+
+
+def _candidate_sentences(raw_candidates: Any, max_candidates: int) -> List[Dict[str, Any]]:
+    if not isinstance(raw_candidates, list):
+        return []
+    candidates: List[Dict[str, Any]] = []
+    for raw in raw_candidates[:max_candidates]:
+        if isinstance(raw, str):
+            sentence = raw.strip()
+            risk = None
+        elif isinstance(raw, Mapping):
+            sentence = str(raw.get("sentence") or raw.get("text") or "").strip()
+            risk = raw.get("risk")
+        else:
+            continue
+        if sentence:
+            candidates.append({"sentence": sentence, "risk": risk})
+    return candidates
+
+
+def _optional_passed(response: Optional[ToolResponse]) -> bool:
+    return response is None or response.passed
+
+
+def _response_passed(response: Optional[ToolResponse]) -> Optional[bool]:
+    return None if response is None else response.passed
 
 
 def _segments_from_rule_counts(text: str, chars: Sequence[CharInfo], counts: Sequence[Any]) -> List[SentenceSegment]:

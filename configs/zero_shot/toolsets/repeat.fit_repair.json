@@ -1,0 +1,59 @@
+{
+  "include": [
+    "get_rule",
+    "check_judou",
+    "check_prosody",
+    "check_rhyme_repeat",
+    "single_char_repeat_repair",
+    "substring_repeat_repair"
+  ],
+  "limits": {
+    "max_tool_rounds": 24,
+    "max_tool_calls_per_tool": 12
+  },
+  "final_validation": {
+    "tool_names": [
+      "check_judou",
+      "check_prosody",
+      "check_rhyme_repeat"
+    ]
+  },
+  "tools": {
+    "get_rule": {
+      "description": "Get the cipai structure before drafting or repair. text must be only the cipai/rule name.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_judou": {
+      "description": "Check the exact ci body for character count and judou break positions.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "check_prosody": {
+      "description": "Check tones and rhymes for the exact ci body after check_judou passes.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "rhyme_book_name": "Cilinzhengyun",
+        "ensure_longpu": true,
+        "compact": true
+      }
+    },
+    "check_rhyme_repeat": {
+      "description": "Final rhyme-foot dedupe check. Run after meter passes; duplicated rhyme feet must be revised.",
+      "metadata_defaults": {
+        "genre": "Ci",
+        "ensure_longpu": true
+      }
+    },
+    "single_char_repeat_repair": {
+      "description": "API-fitted repair entry for single-character repetition only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or any prosody constraints; the tool derives and validates them internally."
+    },
+    "substring_repeat_repair": {
+      "description": "API-fitted repair entry for repeated CJK substrings of length 2 or more only. text must be the complete ci body, cipai must be set, and metadata may contain only target_sentence. Do not provide tone, rhyme, char count, rule window, repair target, or any prosody constraints; the tool derives and validates them internally."
+    }
+  }
+}

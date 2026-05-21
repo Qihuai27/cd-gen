@@ -61,6 +61,9 @@ lightweight base tools to models:
   punctuation/newlines, never the title, cipai name, prompt, or explanation.
 - `check_prosody`: checks body-only character count, tones, and rhymes after
   `check_judou` passes.
+- `check_rhyme_repeat`: checks body-only final text for duplicated rhyme-foot
+  characters. If it fails, revise the repeated rhyme feet, then re-run
+  `check_judou`, `check_prosody`, and `check_rhyme_repeat`.
 
 Visible toolset configs live under:
 
@@ -74,6 +77,8 @@ The main grouped configs are:
 - `extra.validation.json`: overlapping/broader validation and rule-search tools.
 - `lexical.reference.json`: character, rhyme, phrase, and allusion reference tools.
 - `post_check.json`: after-generation repetition and imagery diagnostics.
+- `repeat.fit_repair.json`: clean-input repeat repair with separate
+  `single_char_repeat_repair` and `substring_repeat_repair` tools.
 
 The strict default is:
 
@@ -81,8 +86,8 @@ The strict default is:
 configs/zero_shot/toolsets/base.strict_judou_then_meter.json
 ```
 
-It applies final local validation with both `check_judou` and `check_prosody`
-before accepting a final response.
+It applies final local validation with `check_judou`, `check_prosody`, and
+`check_rhyme_repeat` before accepting a final response.
 
 ## 4. Run Zero-Shot Generation
 
@@ -128,13 +133,15 @@ longci-bench generate \
 The CLI sends tool schemas to the model, executes returned `tool_calls` locally,
 returns `tool` messages to the API, and prints final text plus `tool_trace`.
 The strict base-tool toolset allows wider repair loops, then applies final local
-`check_judou` and `check_prosody` gates before accepting final text. If the
+`check_judou`, `check_prosody`, and `check_rhyme_repeat` gates before accepting final text. If the
 model stops with text that does not pass, the runner feeds the validation result
 back and asks for another revision until the checks pass or the round budget is
 exhausted. `check_prosody` uses local poetics Longpu rules by default and returns
 every mismatch in `issues` plus a compact `metadata.issue_summary` with 1-based
 character position, line, column, offending character, and the expected/actual
-message.
+message. `check_rhyme_repeat` returns duplicated rhyme-foot positions and
+`metadata.repair_targets`; use the existing repair/rewrite tools to change the
+later duplicated rhyme feet, then re-run all final checks.
 
 Use `--dry-run` to inspect the first request payload without calling the API:
 

@@ -45,6 +45,7 @@ configs/zero_shot/toolsets/base_repair.json
 configs/zero_shot/toolsets/extra.validation.json
 configs/zero_shot/toolsets/lexical.reference.json
 configs/zero_shot/toolsets/post_check.json
+configs/zero_shot/toolsets/repeat.fit_repair.json
 configs/zero_shot/toolsets/style.operations.json
 configs/zero_shot/toolsets/repair.strict_repetition.json
 configs/style_tools.api.example.json
@@ -59,6 +60,7 @@ These are the minimal tools intended for default model exposure.
 | `get_rule` | pre-draft | `text` is only the cipai/rule name | `metadata.rule` with character count, sentence lengths, caesura, and rhyme positions |
 | `check_judou` | draft validation | `text` is only the ci body with punctuation/newlines | judou and character-count issues plus `metadata.issue_summary` |
 | `check_prosody` | draft validation | `text` is only the exact ci body after judou is correct | tone/rhyme/character-count issues plus compact repair positions |
+| `check_rhyme_repeat` | final validation | `text` is only the exact ci body after meter is correct | repeated rhyme-foot characters plus repair targets |
 
 ### Extra Tools
 
@@ -102,6 +104,8 @@ base toolset by default.
 | Tool | Operation | Main output |
 |------|-----------|-------------|
 | `repeat_repair` | locate repeated substrings, bind each repair target to sentence and rule windows, and propose replacements | `metadata.repetitions`, `metadata.repair_targets`, `metadata.candidates`, `metadata.best_candidate` |
+| `single_char_repeat_repair` | clean-input API-fitted entry for single-character repetition only; derives sentence/rule windows internally from full text plus `metadata.target_sentence` | `metadata.repeat_targets`, `metadata.api_decision`, `metadata.validated_candidates`, `metadata.best_candidate` |
+| `substring_repeat_repair` | clean-input API-fitted entry for repeated CJK substrings of length 2 or more only; derives sentence/rule windows internally from full text plus `metadata.target_sentence` | `metadata.repeat_targets`, `metadata.api_decision`, `metadata.validated_candidates`, `metadata.best_candidate` |
 
 `repeat_repair` accepts the ci body in `text`, optional `cipai`, and
 `metadata.ngram_size` for exact repeated-substring length. The default search is
@@ -113,6 +117,20 @@ internally uses `get_rule`, `check_judou`, and `check_prosody` to attach
 sentence ranges, tone slots, rhyme requirements, and candidate validation. Its
 first backend is deterministic, but the output shape is designed for later
 API-fitted semantic interpretation and rewrite services.
+
+`single_char_repeat_repair` and `substring_repeat_repair` are stricter
+model-facing repair entries. Their public input is deliberately clean:
+`text` is the complete ci body, `cipai` is the requested cipai, and
+`metadata` may contain only `target_sentence`. If callers provide tone patterns,
+rhyme requirements, character counts, rule windows, repair targets, or other
+prosody constraints, the tools return `illegal_external_constraint`. Internally
+the tools locate the target sentence, derive sentence distance and prosody
+windows from `get_rule`, call the fitted backend with that minimal internal
+payload, patch candidate sentences back into the full text, and then validate
+with local `check_judou`, `check_prosody`, `check_rhyme_repeat`, and repeat
+resolution. Single-character repetition and substring repetition are isolated:
+single-character repair ignores characters covered by repeated 2+ character
+substrings, while substring repair never reports one-character repeats.
 
 ### Style Tools
 

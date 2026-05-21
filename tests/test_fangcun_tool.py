@@ -99,10 +99,13 @@ class FangcunProsodyToolTests(unittest.TestCase):
             judou_pass = registry.run(ToolRequest("check_judou", "风月，风雨。", cipai="卜算子"))
             judou_fail = registry.run(ToolRequest("check_judou", "风月风，雨。", cipai="卜算子"))
             prosody_response = registry.run(ToolRequest("check_prosody", "风月。", cipai="卜算子"))
+            rhyme_repeat_fail = registry.run(ToolRequest("check_rhyme_repeat", "风月雨月", cipai="重韵"))
+            rhyme_repeat_pass = registry.run(ToolRequest("check_rhyme_repeat", "风月雨花", cipai="重韵"))
 
         self.assertIn("get_rule", registry.names())
         self.assertIn("check_judou", registry.names())
         self.assertIn("check_prosody", registry.names())
+        self.assertIn("check_rhyme_repeat", registry.names())
         self.assertTrue(rule_response.passed)
         self.assertEqual(rule_response.metadata["rule"]["sentence_char_counts"], [2, 2])
         self.assertEqual(rule_response.metadata["rule"]["internal_sentence_breaks_1based"], [2])
@@ -111,6 +114,11 @@ class FangcunProsodyToolTests(unittest.TestCase):
         self.assertEqual(judou_fail.issues[0]["type"], "missing_sentence_break")
         self.assertEqual(prosody_response.tool_name, "check_prosody")
         self.assertEqual(prosody_response.metadata["base_tool"], "check_prosody")
+        self.assertFalse(rhyme_repeat_fail.passed)
+        self.assertEqual(rhyme_repeat_fail.issues[0]["type"], "duplicate_rhyme_foot")
+        self.assertEqual(rhyme_repeat_fail.issues[0]["duplicate_positions_1based"], [2, 4])
+        self.assertEqual(rhyme_repeat_fail.metadata["repair_targets"][0]["position_1based"], 4)
+        self.assertTrue(rhyme_repeat_pass.passed)
 
     def test_tool_contract_groups_current_tools(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -123,6 +131,8 @@ class FangcunProsodyToolTests(unittest.TestCase):
         self.assertIn("rule_lookup", contract["tool_groups"]["extra_tool"]["tools"])
         self.assertIn("char_lookup", contract["tool_groups"]["lexical_tool"]["tools"])
         self.assertIn("repetition", contract["tool_groups"]["post_check_tool"]["tools"])
+        self.assertIn("single_char_repeat_repair", contract["tool_groups"]["repair_tool"]["tools"])
+        self.assertIn("substring_repeat_repair", contract["tool_groups"]["repair_tool"]["tools"])
         check_judou = next(tool for tool in contract["tools"] if tool["name"] == "check_judou")
         self.assertEqual(check_judou["tool_group"], "base_tool")
         self.assertEqual(check_judou["model_exposure"], "base")
@@ -212,7 +222,20 @@ def _fake_fangcun_source(tmp: str) -> Path:
                     {"tone": "Z", "comment": None}
                 ],
                 "rhyme_rule": {},
-            }
+            },
+            {
+                "name": "重韵_格一",
+                "genre": "Ci",
+                "cipai": "重韵",
+                "char_count": 4,
+                "tone_pattern": [
+                    {"tone": "A", "comment": None},
+                    {"tone": "A", "comment": "句"},
+                    {"tone": "A", "comment": None},
+                    {"tone": "A", "comment": None}
+                ],
+                "rhyme_rule": {"type": "SAME_CATEGORY", "positions": [1, 3]},
+            },
         ],
     )
     _write_json(

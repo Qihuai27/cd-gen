@@ -17,6 +17,7 @@ from .fangcun import (
     FangcunJudouTool,
     FangcunPhraseSuggestTool,
     FangcunProsodyTool,
+    FangcunRhymeRepeatTool,
     FangcunRhymeListTool,
     FangcunRhymeLookupTool,
     FangcunRuleGuideTool,
@@ -25,7 +26,7 @@ from .fangcun import (
 from .imagery import ImageryRecallTool
 from .prosody import ProsodyTool
 from .repetition import RepetitionTool
-from .repeat_repair import RepeatRepairTool
+from .repeat_repair import RepeatRepairTool, SingleCharRepeatRepairTool, SubstringRepeatRepairTool
 from .style import build_style_tools
 
 
@@ -123,6 +124,8 @@ def build_default_registry(
             ImageryRecallTool(lexicon=imagery),
             *build_style_tools(style_tool_config_path),
             RepeatRepairTool(repetition_tool=repetition_tool),
+            SingleCharRepeatRepairTool(),
+            SubstringRepeatRepairTool(),
         ]
     )
     if external_tool_config_path:
@@ -147,6 +150,7 @@ def build_default_registry(
         registry.register(FangcunRuleGuideTool(fangcun_client, default_genre=effective_genre, default_ensure_longpu=effective_ensure_longpu))
         registry.register(FangcunJudouTool(fangcun_client, default_genre=effective_genre, default_ensure_longpu=effective_ensure_longpu))
         registry.register(FangcunBaseProsodyTool(fangcun_prosody))
+        registry.register(FangcunRhymeRepeatTool(fangcun_client, default_genre=effective_genre, default_ensure_longpu=effective_ensure_longpu))
         registry.register(FangcunCharLookupTool(fangcun_client, default_book=effective_rhyme_book))
         registry.register(FangcunRhymeLookupTool(fangcun_client, default_book=effective_rhyme_book))
         registry.register(FangcunRhymeListTool(fangcun_client, default_book=effective_rhyme_book))
@@ -159,6 +163,22 @@ def build_default_registry(
                 rule_tool=registry.get("get_rule"),
                 judou_tool=registry.get("check_judou"),
                 prosody_tool=registry.get("check_prosody"),
+            )
+        )
+        registry.register(
+            SingleCharRepeatRepairTool(
+                rule_tool=registry.get("get_rule"),
+                judou_tool=registry.get("check_judou"),
+                prosody_tool=registry.get("check_prosody"),
+                rhyme_repeat_tool=registry.get("check_rhyme_repeat"),
+            )
+        )
+        registry.register(
+            SubstringRepeatRepairTool(
+                rule_tool=registry.get("get_rule"),
+                judou_tool=registry.get("check_judou"),
+                prosody_tool=registry.get("check_prosody"),
+                rhyme_repeat_tool=registry.get("check_rhyme_repeat"),
             )
         )
     if toolset_config_path:

@@ -4,7 +4,14 @@ from .imagery import ImageryRecallTool
 from .prosody import ProsodyTool
 from .registry import ToolRegistry, build_default_registry
 from .repetition import RepetitionTool
-from .repeat_repair import REPEAT_REPAIR_TOOL_NAME, RepeatRepairTool
+from .repeat_repair import (
+    REPEAT_REPAIR_TOOL_NAME,
+    SINGLE_CHAR_REPEAT_REPAIR_TOOL_NAME,
+    SUBSTRING_REPEAT_REPAIR_TOOL_NAME,
+    RepeatRepairTool,
+    SingleCharRepeatRepairTool,
+    SubstringRepeatRepairTool,
+)
 from .style import (
     STYLE_TOOL_NAMES,
     ImageryMapTool,
@@ -27,6 +34,7 @@ from .fangcun import (
     FangcunJudouTool,
     FangcunPhraseSuggestTool,
     FangcunProsodyTool,
+    FangcunRhymeRepeatTool,
     FangcunRhymeListTool,
     FangcunRhymeLookupTool,
     FangcunRuleGuideTool,
@@ -43,6 +51,7 @@ PoeticsDataClient = FangcunDataClient
 PoeticsJudouTool = FangcunJudouTool
 PoeticsPhraseSuggestTool = FangcunPhraseSuggestTool
 PoeticsProsodyTool = FangcunProsodyTool
+PoeticsRhymeRepeatTool = FangcunRhymeRepeatTool
 PoeticsRhymeListTool = FangcunRhymeListTool
 PoeticsRhymeLookupTool = FangcunRhymeLookupTool
 PoeticsRuleGuideTool = FangcunRuleGuideTool
@@ -65,6 +74,7 @@ __all__ = [
     "FangcunJudouTool",
     "FangcunPhraseSuggestTool",
     "FangcunProsodyTool",
+    "FangcunRhymeRepeatTool",
     "FangcunRhymeListTool",
     "FangcunRhymeLookupTool",
     "FangcunRuleGuideTool",
@@ -76,13 +86,18 @@ __all__ = [
     "PoeticsJudouTool",
     "PoeticsPhraseSuggestTool",
     "PoeticsProsodyTool",
+    "PoeticsRhymeRepeatTool",
     "PoeticsRhymeListTool",
     "PoeticsRhymeLookupTool",
     "PoeticsRuleGuideTool",
     "PoeticsRuleLookupTool",
     "ProsodyTool",
     "REPEAT_REPAIR_TOOL_NAME",
+    "SINGLE_CHAR_REPEAT_REPAIR_TOOL_NAME",
+    "SUBSTRING_REPEAT_REPAIR_TOOL_NAME",
     "RepeatRepairTool",
+    "SingleCharRepeatRepairTool",
+    "SubstringRepeatRepairTool",
     "RepetitionTool",
     "STYLE_TOOL_NAMES",
     "ImageryMapTool",

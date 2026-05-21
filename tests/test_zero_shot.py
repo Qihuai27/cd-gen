@@ -58,16 +58,19 @@ class ZeroShotToolingTests(unittest.TestCase):
             "configs/zero_shot/toolsets/base.strict_judou_then_meter.json": [
                 "check_judou",
                 "check_prosody",
+                "check_rhyme_repeat",
                 "get_rule",
             ],
             "configs/zero_shot/toolsets/base_tool.json": [
                 "check_judou",
                 "check_prosody",
+                "check_rhyme_repeat",
                 "get_rule",
             ],
             "configs/zero_shot/toolsets/base_style.json": [
                 "check_judou",
                 "check_prosody",
+                "check_rhyme_repeat",
                 "get_rule",
                 "imagery_map",
                 "style_contradiction_scan",
@@ -78,6 +81,7 @@ class ZeroShotToolingTests(unittest.TestCase):
             "configs/zero_shot/toolsets/base_repair.json": [
                 "check_judou",
                 "check_prosody",
+                "check_rhyme_repeat",
                 "form_repeat_check",
                 "get_rule",
                 "repeat_repair",
@@ -91,6 +95,14 @@ class ZeroShotToolingTests(unittest.TestCase):
                 "rhyme_lookup",
             ],
             "configs/zero_shot/toolsets/post_check.json": ["imagery", "repetition"],
+            "configs/zero_shot/toolsets/repeat.fit_repair.json": [
+                "check_judou",
+                "check_prosody",
+                "check_rhyme_repeat",
+                "get_rule",
+                "single_char_repeat_repair",
+                "substring_repeat_repair",
+            ],
             "configs/zero_shot/toolsets/style.operations.json": [
                 "imagery_map",
                 "style_contradiction_scan",
@@ -101,6 +113,7 @@ class ZeroShotToolingTests(unittest.TestCase):
             "configs/zero_shot/toolsets/repair.strict_repetition.json": [
                 "check_judou",
                 "check_prosody",
+                "check_rhyme_repeat",
                 "get_rule",
                 "repeat_repair",
                 "strict_repeat_check",
@@ -172,14 +185,14 @@ class ZeroShotToolingTests(unittest.TestCase):
             tool_names_by_template[result["template"]] = [tool["function"]["name"] for tool in tools]
         self.assertEqual(exit_code, 0)
         self.assertEqual(tool_names_by_template["no_tool"], [])
-        self.assertEqual(tool_names_by_template["base_tool"], ["get_rule", "check_judou", "check_prosody"])
+        self.assertEqual(tool_names_by_template["base_tool"], ["get_rule", "check_judou", "check_prosody", "check_rhyme_repeat"])
         self.assertEqual(
             sorted(tool_names_by_template["base_style"]),
-            sorted(["get_rule", "check_judou", "check_prosody", "style_vectorize", "style_rewrite", "imagery_map", "syntax_map", "style_contradiction_scan"]),
+            sorted(["get_rule", "check_judou", "check_prosody", "check_rhyme_repeat", "style_vectorize", "style_rewrite", "imagery_map", "syntax_map", "style_contradiction_scan"]),
         )
         self.assertEqual(
             tool_names_by_template["base_repair"],
-            ["get_rule", "check_judou", "check_prosody", "repeat_repair", "form_repeat_check"],
+            ["get_rule", "check_judou", "check_prosody", "check_rhyme_repeat", "repeat_repair", "form_repeat_check"],
         )
 
     def test_tool_calling_runner_uses_chat_tool_messages_when_available(self):

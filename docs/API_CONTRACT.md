@@ -246,6 +246,9 @@ Base tools for default model use:
   it checks body character count and judou break positions before meter work.
 - `check_prosody`: input `text` is only the same poem body; it checks character
   count, tone, and rhyme after `check_judou` passes.
+- `check_rhyme_repeat`: input `text` is only the same poem body; it checks that
+  rhyme-foot characters at rule-defined rhyme positions are not duplicated.
+  Use it as final validation after `check_prosody`.
 
 Tool descriptions intentionally repeat that titles, cipai labels, prompts,
 notes, and explanations must not be included in body-check inputs.
@@ -277,6 +280,26 @@ Post-check tools:
 
 - `repetition`: repeated CJK substring spans.
 - `imagery`: repeated imagery categories and occurrences.
+
+Repair tools:
+
+- `repeat_repair`: broad deterministic repair surface used for compatibility
+  and internal repeat-location helpers.
+- `single_char_repeat_repair`: strict API-fitted entry for single-character
+  repetition only. Public input is the complete ci body in `text`, the `cipai`,
+  and `metadata.target_sentence`; any caller-supplied tone, rhyme, character
+  count, rule window, or repair-target metadata fails with
+  `illegal_external_constraint`.
+- `substring_repeat_repair`: strict API-fitted entry for repeated CJK
+  substrings of length 2 or more only, with the same clean public input as
+  `single_char_repeat_repair`.
+
+The strict repeat repair tools derive sentence index, sentence distance, tone
+slots, rhyme slots, and validation windows internally from `get_rule`. Their
+fitted backend receives that internal payload and returns candidate sentences
+only. The tool then patches each candidate back into the full text and validates
+with local `check_judou`, `check_prosody`, `check_rhyme_repeat`, and repeat
+resolution before returning `metadata.validated_candidates`.
 
 Example request for phrase suggestions:
 
