@@ -9,6 +9,8 @@ This release focuses on the runnable zero-shot and evaluation surface:
 - OpenAI-compatible zero-shot generation through `generate` and
   `generate-suite`;
 - JSONL evaluation through `eval`;
+- batch generation-to-evaluation smoke tests through
+  `scripts/run_suite_eval.py`;
 - optional FastAPI serving for the same tool contract.
 
 The RL/training track is intentionally excluded from this release. Future

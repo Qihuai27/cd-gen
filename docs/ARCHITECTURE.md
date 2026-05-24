@@ -41,6 +41,7 @@ The same extracted data directory can expose tools through a shared local data c
 - `check_judou`
 - `check_prosody`
 - `check_rhyme_repeat`
+- `example_lookup`
 - `prosody`
 - `rule_lookup`
 - `char_lookup`
@@ -53,15 +54,16 @@ Tools are grouped in the exported contract:
 
 - `base_tool`: `get_rule`, `check_judou`, `check_prosody`,
   `check_rhyme_repeat`; the lightweight default model-facing tools.
-- `extra_tool`: `prosody`, `rule_lookup`; useful but overlapping or broader
-  than the base tools.
+- `extra_tool`: `prosody`, `rule_lookup`, `example_lookup`; useful but
+  overlapping, broader, or network-backed compared with the base tools.
 - `lexical_tool`: `char_lookup`, `rhyme_lookup`, `rhyme_list`,
   `phrase_suggest`, `allusion_search`; reference tools with normalized
   `metadata.results` output.
 - `post_check_tool`: `repetition`, `imagery`; after-generation diagnostics.
-- `style_tool`: style vectorization, style rewrite, imagery mapping, syntax
-  mapping, and contradiction scanning.
-- `repair_tool`: revision tools that locate defects and return candidate edits.
+- `style_tool`: clean style fitting and candidate rewrite entries, including
+  `style_fit` and `style_candidate_rewrite`.
+- `repair_tool`: revision tools that locate defects and return candidate edits,
+  including `single_char_repeat_repair` and `substring_repeat_repair`.
 
 For zero-shot experiments, `toolset` JSON config can expose a smaller or renamed
 view of the registry, override model-facing descriptions, and set default
@@ -71,6 +73,10 @@ unchanged.
 Zero-shot template JSON files bind a system prompt, visible toolset config, and
 runner limits. The `generate-suite` CLI command runs the same prompt across a
 set of templates and returns per-template outputs for comparison.
+
+The release template matrix contains four zero-shot protocols and four matching
+few-shot variants. The few-shot variants add `example_lookup` before drafting
+while keeping the same validation gates.
 
 ### Model Layer
 

@@ -4,7 +4,9 @@ The evaluation report is a JSON object with:
 
 - `records`: one row per generation.
 - `summary`: corpus-level averages and pass rates.
-- `tools`: raw tool responses for audit and repair analysis.
+
+Each record keeps raw tool responses under `records[].tools` for audit and
+repair analysis. The summary block contains aggregate metrics only.
 
 ## Metrics
 
@@ -88,9 +90,9 @@ The summary includes averages for the count metrics plus aggregate
 
 ## API-Backed Entity And Fluency Metrics
 
-The API path is intended for the current Mac design phase: use a stronger
-remote model to fit metric definitions, calibrate thresholds, and create
-constraints before moving the same interfaces to a local evaluator service.
+The API path is intended for metric calibration: use a stronger remote model to
+fit metric definitions, calibrate thresholds, and create constraints before
+moving the same interfaces to a local evaluator service.
 
 Available metric backends:
 

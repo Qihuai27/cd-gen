@@ -85,10 +85,10 @@ All fitted language tools must preserve these invariants:
   fields, or produces an empty required candidate list, the tool returns
   `passed=false` with a concrete issue rather than free-form prose.
 
-The current Mac-stage backend can be a closed API model. Later backend services
-can use local language models, vector models, corpus statistics, or distilled
-evaluators. The style tool names and response shape should not change across
-that migration.
+The current calibration backend can be a closed API model. Later backend
+services can use local language models, vector models, corpus statistics, or
+distilled evaluators. The style tool names and response shape should not change
+across that migration.
 
 ## Tool Group
 
